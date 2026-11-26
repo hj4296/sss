@@ -1,0 +1,131 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Noto Sans KR', ui-sans-serif, system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-pixel: 'Press Start 2P', 'Noto Sans KR', monospace;
+
+  --color-ink-950: #07090f;
+  --color-ink-900: #0b0f17;
+  --color-ink-850: #0f1420;
+  --color-ink-800: #131a28;
+  --color-ink-700: #1b2435;
+  --color-ink-600: #263147;
+  --color-ink-500: #36425c;
+  --color-ink-400: #5b6884;
+  --color-ink-300: #8a97b3;
+  --color-ink-200: #b9c3d9;
+  --color-ink-100: #e3e8f3;
+
+  --color-grass-300: #86efac;
+  --color-grass-400: #4ade80;
+  --color-grass-500: #22c55e;
+  --color-grass-600: #16a34a;
+
+  --color-diamond-300: #67e8f9;
+  --color-diamond-400: #22d3ee;
+
+  --color-gold-400: #facc15;
+  --color-redstone-400: #f87171;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-ink-900 font-sans text-ink-100 antialiased;
+  }
+  ::selection {
+    @apply bg-grass-500/40 text-white;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-grass-400;
+  }
+}
+
+@layer components {
+  .pixelated {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .checkerboard {
+    background-color: #2a3244;
+    background-image:
+      linear-gradient(45deg, #39435a 25%, transparent 25%),
+      linear-gradient(-45deg, #39435a 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #39435a 75%),
+      linear-gradient(-45deg, transparent 75%, #39435a 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  }
+}
+
+@utility panel {
+  @apply rounded-xl border border-ink-700 bg-ink-850/90 shadow-lg shadow-black/20;
+}
+@utility panel-title {
+  @apply flex items-center gap-2 text-xs font-bold tracking-wider text-ink-300 uppercase;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-grass-500 text-ink-950 shadow-[0_3px_0_0_#15803d] hover:bg-grass-400 active:translate-y-px active:shadow-[0_2px_0_0_#15803d];
+}
+@utility btn-secondary {
+  @apply btn border border-ink-600 bg-ink-800 text-ink-100 hover:border-ink-500 hover:bg-ink-700;
+}
+@utility btn-ghost {
+  @apply btn text-ink-200 hover:bg-ink-700/60 hover:text-white;
+}
+@utility input {
+  @apply w-full rounded-lg border border-ink-600 bg-ink-900 px-3 py-2 text-sm text-ink-100 placeholder:text-ink-400 focus:border-grass-500 focus:outline-none;
+}
+@utility chip {
+  @apply inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition-colors;
+}
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #36425c transparent;
+}
+
+input[type='range'] {
+  accent-color: var(--color-grass-500);
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.prose-guide code {
+  border-radius: 0.25rem;
+  background: var(--color-ink-800);
+  padding: 0.1rem 0.35rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  color: var(--color-grass-300);
+}
+.prose-guide strong {
+  color: var(--color-ink-100);
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
