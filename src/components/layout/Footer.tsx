@@ -18,7 +18,10 @@ export function Footer({ compact = false }: { compact?: boolean }) {
             <LogoMark className="size-7" />
             <span className="font-black text-white">{SITE.name}</span>
           </div>
-          <p className="mt-3 max-w-sm text-sm leading-relaxed text-ink-300">{SITE.tagline}. 모든 작업은 내 브라우저 안에서만 처리되며 어떤 파일도 서버로 전송되지 않습니다.</p>
+          <p className="mt-3 max-w-sm text-sm leading-relaxed text-ink-300">
+            {SITE.tagline}. 모든 작업은 내 브라우저 안에서만 처리되며 어떤 파일도 서버로 전송되지 않습니다. 게임 원본 텍스처는 이 사이트에 저장되어 있지 않고,
+            브라우저가 모장 공식 서버에서 직접 받아 옵니다.
+          </p>
         </div>
         <nav aria-label="바로가기">
           <h2 className="text-xs font-bold tracking-wider text-ink-400 uppercase">바로가기</h2>

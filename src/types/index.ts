@@ -3,7 +3,7 @@
  * ────────────────────────────────────────────────────────── */
 
 /** 텍스처 카테고리 (좌측 필터 칩과 1:1) */
-export type TextureCategory = 'tools' | 'blocks' | 'food' | 'gui'
+export type TextureCategory = 'tools' | 'food' | 'items' | 'blocks' | 'gui'
 
 /** 리소스팩 포맷 번호. 1.21.9부터는 major.minor 형식을 씁니다. */
 export interface PackFormat {
@@ -23,12 +23,6 @@ export interface McVersion {
   java: number
 }
 
-/** 글자 기반 픽셀맵. rows 의 한 글자가 한 픽셀이며 '.' 은 투명 */
-export interface PixelMap {
-  legend: Record<string, string>
-  rows: string[]
-}
-
 /** 함께 내보내야 하는 보조 파일 (예: 잔디 측면 오버레이를 투명하게) */
 export interface CompanionFile {
   path: string
@@ -36,27 +30,32 @@ export interface CompanionFile {
   reason: string
 }
 
-/** 검색·선택 가능한 내장 텍스처 항목 */
+/** 게임 파일에서 읽어 만든 텍스처 항목 */
 export interface TextureDef {
+  /** 'item/diamond_sword', 'block/stone', 'gui/sprites/hud/heart/full' */
   id: string
+  /** zip 안 실제 경로. 예: assets/minecraft/textures/item/diamond_sword.png */
+  path: string
+  /** 'diamond_sword' */
+  fileName: string
+  /** 게임의 한국어 이름 (한국어 파일을 못 받으면 영어 이름) */
   nameKo: string
   nameEn: string
   category: TextureCategory
-  /** zip 안 실제 경로. 예: assets/minecraft/textures/item/diamond_sword.png */
-  path: string
-  /** 원본(1배율) 크기 */
+  /** 원본 크기 */
   width: number
   height: number
-  /** 검색용 추가 키워드 (초성/별칭 등) */
-  keywords: string[]
-  pixels: PixelMap
-  /** 바이옴 색이 곱해지는 회색 텍스처인지 */
-  tint?: 'grass' | 'foliage'
-  /** 이 버전 이상에서만 개별 파일로 존재 (GUI 스프라이트는 1.20.2+) */
-  minVersion?: string
+  /** 여러 프레임이 세로로 이어진 애니메이션 텍스처 */
+  animated: boolean
+  /** 파일 이름이 그대로 아이템/블록 이름인 대표 텍스처 (목록에서 먼저 보여줌) */
+  primary: boolean
+  /** 바이옴 색이 곱해지는 회색 텍스처 */
+  tint?: 'grass' | 'foliage' | 'water'
   /** 에디터에 표시할 안내 문구 */
   note?: string
   companions?: CompanionFile[]
+  /** 검색용 문자열 (이름·파일명·초성) */
+  searchText: string
 }
 
 /** 0xRRGGBBAA 로 묶은 색상. 0 은 완전 투명 */

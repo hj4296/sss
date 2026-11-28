@@ -1,15 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { DEFAULT_TEXTURE_ID, getTexture } from '../data/textureCatalog'
-import {
-  alphaOf,
-  downscale,
-  floodFill,
-  imageFileToPixels,
-  linePoints,
-  pixelMapToPixels,
-  pixelsEqual,
-  upscale,
-} from '../lib/pixels'
+import { DEFAULT_TEXTURE_ID } from '../data/textureRules'
+import { alphaOf, downscale, floodFill, imageFileToPixels, linePoints, pixelsEqual, upscale } from '../lib/pixels'
+import type { VanillaCatalog } from '../lib/vanilla/catalog'
 import type { EditedTexture, PixelTool, RGBA } from '../types'
 import { usePersistentState } from './usePersistentState'
 
@@ -37,15 +29,16 @@ interface Prefs {
 
 const HISTORY_LIMIT = 100
 
-export function starterFor(textureId: string, scale: 1 | 2): WorkingTexture {
-  const def = getTexture(textureId) ?? getTexture(DEFAULT_TEXTURE_ID)!
-  const base = pixelMapToPixels(def.pixels)
+/** 게임 원본 텍스처를 (필요하면 2배로) 불러온 작업본 */
+export function starterFor(catalog: VanillaCatalog, textureId: string, scale: 1 | 2): WorkingTexture | null {
+  const img = catalog.getImage(textureId)
+  if (!img) return null
   return {
-    textureId: def.id,
+    textureId,
     scale,
-    width: def.width * scale,
-    height: def.height * scale,
-    pixels: upscale(base, def.width, def.height, scale),
+    width: img.width * scale,
+    height: img.height * scale,
+    pixels: upscale(img.pixels, img.width, img.height, scale),
   }
 }
 
@@ -56,16 +49,18 @@ export function fitZoom(w: number, h: number): number {
 const isValidTexture = (v: unknown): v is WorkingTexture => {
   if (!v || typeof v !== 'object') return false
   const t = v as WorkingTexture
-  const def = getTexture(t.textureId)
   return (
-    !!def &&
+    typeof t.textureId === 'string' &&
+    t.textureId.includes('/') &&
     (t.scale === 1 || t.scale === 2) &&
-    t.width === def.width * t.scale &&
-    t.height === def.height * t.scale &&
+    t.width > 0 &&
+    t.height > 0 &&
     Array.isArray(t.pixels) &&
     t.pixels.length === t.width * t.height
   )
 }
+
+const isValidCurrent = (v: unknown): v is WorkingTexture | null => v === null || isValidTexture(v)
 
 const isValidCart = (v: unknown): v is Record<string, EditedTexture> =>
   !!v && typeof v === 'object' && Object.values(v as object).every((t) => isValidTexture(t))
@@ -78,35 +73,49 @@ const isValidPrefs = (v: unknown): v is Prefs =>
 
 type Notify = (message: string, kind?: 'success' | 'info' | 'warning') => void
 
-export function useResourceStudio(notify: Notify) {
-  const [cart, setCart] = usePersistentState<Record<string, EditedTexture>>('pf.rp.cart.v1', {}, isValidCart)
+export function useResourceStudio(notify: Notify, catalog: VanillaCatalog | null) {
+  const [cart, setCart] = usePersistentState<Record<string, EditedTexture>>('pf.rp.cart.v2', {}, isValidCart)
   const [meta, setMeta] = usePersistentState<PackMeta>(
     'pf.rp.meta.v1',
     { name: '나의 첫 리소스팩', description: '', icon: 'auto' },
     isValidMeta,
   )
   const [prefs, setPrefs] = usePersistentState<Prefs>(
-    'pf.rp.prefs.v1',
+    'pf.rp.prefs.v2',
     { scale: 1, grid: true, mirror: false, color: 0x5ce8d6ff, recent: [] },
     isValidPrefs,
   )
-  const [current, setCurrent] = usePersistentState<WorkingTexture>(
-    'pf.rp.current.v1',
-    () => starterFor(DEFAULT_TEXTURE_ID, 1),
-    isValidTexture,
-  )
+  const [currentState, setCurrentState] = usePersistentState<WorkingTexture | null>('pf.rp.current.v2', null, isValidCurrent)
   const [tool, setTool] = useState<PixelTool>('pencil')
-  const [zoom, setZoom] = useState(() => fitZoom(current.width, current.height))
+  const [zoom, setZoom] = useState(16)
+
+  // 아직 게임 텍스처를 불러오기 전에는 빈 자리표시용 작업본 (화면에는 그리지 않음)
+  const current: WorkingTexture = currentState ?? { textureId: '', scale: 1, width: 1, height: 1, pixels: [0] }
+  const setCurrent = useCallback(
+    (next: WorkingTexture | ((cur: WorkingTexture) => WorkingTexture)) =>
+      setCurrentState((cur) => (typeof next === 'function' ? (cur ? next(cur) : cur) : next)),
+    [setCurrentState],
+  )
 
   // 최신 값 참조 (포인터 이벤트 콜백에서 사용)
   const currentRef = useRef(current)
   const cartRef = useRef(cart)
   const prefsRef = useRef(prefs)
+  const catalogRef = useRef(catalog)
   useEffect(() => {
     currentRef.current = current
     cartRef.current = cart
     prefsRef.current = prefs
+    catalogRef.current = catalog
   })
+
+  /** 기준 그림: 목록에 담긴 버전 → 없으면 게임 원본 */
+  const referenceOf = useCallback((cur: WorkingTexture): RGBA[] | null => {
+    const saved = cartRef.current[cur.textureId]
+    if (saved && saved.scale === cur.scale) return saved.pixels
+    const cat = catalogRef.current
+    return cat ? (starterFor(cat, cur.textureId, cur.scale)?.pixels ?? null) : null
+  }, [])
 
   // ── 실행 취소 / 다시 실행 ─────────────────────────────
   const past = useRef<WorkingTexture[]>([])
@@ -146,9 +155,9 @@ export function useResourceStudio(notify: Notify) {
   const reference = useMemo(() => {
     const saved = cart[current.textureId]
     if (saved && saved.scale === current.scale) return saved.pixels
-    return starterFor(current.textureId, current.scale).pixels
-  }, [cart, current.textureId, current.scale])
-  const isDirty = !pixelsEqual(current.pixels, reference)
+    return catalog ? (starterFor(catalog, current.textureId, current.scale)?.pixels ?? null) : null
+  }, [cart, catalog, current.textureId, current.scale])
+  const isDirty = !!currentState && !!reference && !pixelsEqual(current.pixels, reference)
   const isInCart = current.textureId in cart
 
   const addRecent = useCallback(
@@ -163,24 +172,34 @@ export function useResourceStudio(notify: Notify) {
     (silent = false) => {
       const cur = currentRef.current
       setCart((c) => ({ ...c, [cur.textureId]: { ...cur, pixels: cur.pixels.slice(), updatedAt: Date.now() } }))
-      if (!silent) notify(`"${getTexture(cur.textureId)?.nameKo}"을(를) 수정 목록에 담았습니다.`, 'success')
+      if (!silent) notify(`"${catalogRef.current?.byId.get(cur.textureId)?.nameKo ?? cur.textureId}"을(를) 수정 목록에 담았습니다.`, 'success')
     },
     [setCart, notify],
   )
 
+  /** 작업 중인 변경이 있으면 목록에 자동 보관 */
+  const autoSaveCurrent = useCallback(() => {
+    const cur = currentRef.current
+    if (!cur.textureId) return
+    const ref = referenceOf(cur)
+    if (ref && pixelsEqual(cur.pixels, ref)) return
+    setCart((c) => ({ ...c, [cur.textureId]: { ...cur, pixels: cur.pixels.slice(), updatedAt: Date.now() } }))
+    const name = catalogRef.current?.byId.get(cur.textureId)?.nameKo ?? cur.textureId
+    notify(`변경한 "${name}"을(를) 수정 목록에 자동으로 담았습니다.`, 'info')
+  }, [referenceOf, setCart, notify])
+
   const selectTexture = useCallback(
     (id: string) => {
-      const cur = currentRef.current
-      if (id === cur.textureId) return
-      const saved = cartRef.current[cur.textureId]
-      const ref =
-        saved && saved.scale === cur.scale ? saved.pixels : starterFor(cur.textureId, cur.scale).pixels
-      if (!pixelsEqual(cur.pixels, ref)) {
-        setCart((c) => ({ ...c, [cur.textureId]: { ...cur, pixels: cur.pixels.slice(), updatedAt: Date.now() } }))
-        notify(`변경한 "${getTexture(cur.textureId)?.nameKo}"을(를) 수정 목록에 자동으로 담았습니다.`, 'info')
+      const cat = catalogRef.current
+      if (!cat) return
+      if (id === currentRef.current.textureId) return
+      if (!cat.byId.has(id)) {
+        notify(`선택한 버전(${cat.versionId})에는 이 텍스처가 없습니다.`, 'warning')
+        return
       }
+      autoSaveCurrent()
       const fromCart = cartRef.current[id]
-      const next: WorkingTexture = fromCart
+      const next: WorkingTexture | null = fromCart
         ? {
             textureId: fromCart.textureId,
             scale: fromCart.scale,
@@ -188,13 +207,38 @@ export function useResourceStudio(notify: Notify) {
             height: fromCart.height,
             pixels: fromCart.pixels.slice(),
           }
-        : starterFor(id, prefsRef.current.scale)
-      setCurrent(next)
+        : starterFor(cat, id, prefsRef.current.scale)
+      if (!next) {
+        notify('이 텍스처를 읽지 못했습니다.', 'warning')
+        return
+      }
+      setCurrentState(next)
       setZoom(fitZoom(next.width, next.height))
       resetHistory()
     },
-    [setCart, setCurrent, resetHistory, notify],
+    [autoSaveCurrent, setCurrentState, resetHistory, notify],
   )
+
+  // 게임 텍스처 목록이 준비되면: 처음이면 기본 텍스처, 이 버전에 없는 텍스처면 목록에 보관 후 기본으로
+  useEffect(() => {
+    if (!catalog) return
+    const cur = currentRef.current
+    if (cur.textureId && catalog.byId.has(cur.textureId)) return
+    if (cur.textureId && !(cur.textureId in cartRef.current)) {
+      setCart((c) => ({ ...c, [cur.textureId]: { ...cur, pixels: cur.pixels.slice(), updatedAt: Date.now() } }))
+    }
+    const firstId = catalog.byId.has(DEFAULT_TEXTURE_ID) ? DEFAULT_TEXTURE_ID : catalog.entries[0]?.id
+    if (!firstId) return
+    const fromCart = cartRef.current[firstId]
+    const next = fromCart
+      ? { textureId: fromCart.textureId, scale: fromCart.scale, width: fromCart.width, height: fromCart.height, pixels: fromCart.pixels.slice() }
+      : starterFor(catalog, firstId, prefsRef.current.scale)
+    if (next) {
+      setCurrentState(next)
+      setZoom(fitZoom(next.width, next.height))
+      resetHistory()
+    }
+  }, [catalog, setCart, setCurrentState, resetHistory])
 
   // ── 그리기 ────────────────────────────────────────
   const stroke = useRef<{ erase: boolean; color: RGBA; last: [number, number]; before: WorkingTexture } | null>(null)
@@ -284,15 +328,16 @@ export function useResourceStudio(notify: Notify) {
   const setScale = useCallback(
     (scale: 1 | 2) => {
       const cur = currentRef.current
-      if (cur.scale === scale) return
-      const def = getTexture(cur.textureId)!
+      if (cur.scale === scale || !cur.textureId) return
       const pixels =
         scale === 2
           ? upscale(cur.pixels, cur.width, cur.height, 2)
           : downscale(cur.pixels, cur.width, cur.height, 2)
       if (scale === 1) notify('해상도를 낮추면 2x2 칸 중 왼쪽 위 색만 남습니다. 실행 취소(Ctrl+Z)로 되돌릴 수 있어요.', 'warning')
       pushHistory(cur)
-      const next = { ...cur, scale, width: def.width * scale, height: def.height * scale, pixels }
+      const baseW = cur.width / cur.scale
+      const baseH = cur.height / cur.scale
+      const next = { ...cur, scale, width: baseW * scale, height: baseH * scale, pixels }
       setCurrent(next)
       setPrefs((p) => ({ ...p, scale }))
       setZoom(fitZoom(next.width, next.height))
@@ -302,9 +347,12 @@ export function useResourceStudio(notify: Notify) {
 
   const resetToStarter = useCallback(() => {
     const cur = currentRef.current
+    const cat = catalogRef.current
+    const original = cat ? starterFor(cat, cur.textureId, cur.scale) : null
+    if (!original) return
     pushHistory(cur)
-    setCurrent(starterFor(cur.textureId, cur.scale))
-    notify('기본 스타터 도트로 되돌렸습니다.', 'info')
+    setCurrent(original)
+    notify('게임 원본 텍스처로 되돌렸습니다.', 'info')
   }, [pushHistory, setCurrent, notify])
 
   const clearCanvas = useCallback(() => {
@@ -352,20 +400,20 @@ export function useResourceStudio(notify: Notify) {
   const collectForDownload = useCallback((): EditedTexture[] => {
     const cur = currentRef.current
     const list = { ...cartRef.current }
-    const saved = list[cur.textureId]
-    const ref = saved && saved.scale === cur.scale ? saved.pixels : starterFor(cur.textureId, cur.scale).pixels
-    if (!pixelsEqual(cur.pixels, ref)) {
+    const ref = referenceOf(cur)
+    if (cur.textureId && ref && !pixelsEqual(cur.pixels, ref)) {
       const entry: EditedTexture = { ...cur, pixels: cur.pixels.slice(), updatedAt: Date.now() }
       list[cur.textureId] = entry
       setCart((c) => ({ ...c, [cur.textureId]: entry }))
     }
     return Object.values(list).sort((a, b) => a.updatedAt - b.updatedAt)
-  }, [setCart])
+  }, [setCart, referenceOf])
 
   return {
     // 상태
+    ready: !!catalog && !!currentState && !!catalog.byId.get(current.textureId),
     current,
-    def: getTexture(current.textureId)!,
+    def: catalog?.byId.get(current.textureId) ?? null,
     cart,
     meta,
     prefs,

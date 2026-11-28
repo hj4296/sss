@@ -1,11 +1,10 @@
 import { Check, Crown, Minus, Sparkles, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useToast } from '../components/ui/Toast'
-import { TEXTURES } from '../data/textureCatalog'
 import { useDocumentMeta } from '../hooks/useDocumentMeta'
 
 const FREE = [
-  `내장 텍스처 ${TEXTURES.length}종 검색·편집`,
+  '게임의 모든 아이템·블록·HUD 원본 텍스처 검색·편집',
   '16×16 / 32×32 도트 에디터 전체 기능',
   '리소스팩 · 쉐이더팩 무제한 다운로드',
   '쉐이더 프리셋 6종 + 실시간 미리보기',
@@ -14,7 +13,7 @@ const FREE = [
 
 const PRO = [
   '무료 플랜의 모든 기능',
-  '전체 블록·아이템 카탈로그 (수백 종)',
+  '모드·다른 리소스팩 텍스처 불러와서 편집',
   '64×64 · 128×128 초고해상도 캔버스',
   '애니메이션 텍스처(.mcmeta) 타임라인 편집',
   '그림자 · 볼류메트릭 빛 등 고급 쉐이더 모듈',
@@ -24,7 +23,8 @@ const PRO = [
 
 const TABLE: { feature: string; free: boolean | string; pro: boolean | string }[] = [
   { feature: '도트 에디터 (연필·채우기·대칭·실행 취소)', free: true, pro: true },
-  { feature: '내장 텍스처', free: `${TEXTURES.length}종`, pro: '수백 종' },
+  { feature: '게임 원본 텍스처 (아이템·블록·HUD 전체)', free: true, pro: true },
+  { feature: '모드·다른 리소스팩 텍스처 불러오기', free: false, pro: true },
   { feature: '최대 해상도', free: '32×32', pro: '128×128' },
   { feature: '애니메이션 텍스처', free: false, pro: true },
   { feature: '쉐이더 기본 옵션 (하늘·안개·물·흔들림·보정)', free: true, pro: true },

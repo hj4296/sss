@@ -1,20 +1,21 @@
 import { Download, FolderTree, LoaderCircle, PackageOpen, Pencil, ShoppingBasket, Trash, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { getTexture } from '../../../data/textureCatalog'
 import type { ResourceStudio } from '../../../hooks/useResourceStudio'
 import { downloadBlob, safeFileName } from '../../../lib/download'
-import { buildPackMcmeta, formatPackFormat, isAtLeast } from '../../../lib/packFormat'
+import { buildPackMcmeta, formatPackFormat } from '../../../lib/packFormat'
 import { pixelsToDataUrl } from '../../../lib/png'
+import type { VanillaCatalog } from '../../../lib/vanilla/catalog'
 import type { McVersion } from '../../../types'
 import { useToast } from '../../ui/Toast'
 
 interface PackPanelProps {
   studio: ResourceStudio
   version: McVersion
+  catalog: VanillaCatalog
 }
 
 /** 우측: 수정된 텍스처 목록(장바구니) + 팩 정보 + .zip 다운로드 */
-export function PackPanel({ studio, version }: PackPanelProps) {
+export function PackPanel({ studio, version, catalog }: PackPanelProps) {
   const notify = useToast()
   const [busy, setBusy] = useState(false)
   const [showTree, setShowTree] = useState(false)
@@ -24,8 +25,16 @@ export function PackPanel({ studio, version }: PackPanelProps) {
     () =>
       Object.values(cart)
         .sort((a, b) => b.updatedAt - a.updatedAt)
-        .map((t) => ({ tex: t, def: getTexture(t.textureId)!, url: pixelsToDataUrl(t.pixels, t.width, t.height) })),
-    [cart],
+        .map((t) => {
+          const h = Math.min(t.height, t.width)
+          return {
+            tex: t,
+            def: catalog.byId.get(t.textureId),
+            name: catalog.byId.get(t.textureId)?.nameKo ?? t.textureId,
+            url: pixelsToDataUrl(t.pixels.slice(0, t.width * h), t.width, h),
+          }
+        }),
+    [cart, catalog],
   )
   const pendingCurrent = isDirty && !(current.textureId in cart)
   const totalCount = items.length + (pendingCurrent ? 1 : 0)
@@ -35,13 +44,14 @@ export function PackPanel({ studio, version }: PackPanelProps) {
     if (isDirty) ids.add(current.textureId)
     const files: string[] = []
     for (const id of ids) {
-      const d = getTexture(id)
-      if (!d || !isAtLeast(version.id, d.minVersion)) continue
+      const d = catalog.byId.get(id)
+      if (!d) continue
       files.push(d.path)
+      if (catalog.getMcmeta(id)) files.push(`${d.path}.mcmeta`)
       for (const c of d.companions ?? []) files.push(c.path)
     }
     return files.sort()
-  }, [cart, isDirty, current.textureId, version.id])
+  }, [cart, isDirty, current.textureId, catalog])
 
   const handleDownload = async () => {
     if (busy) return
@@ -59,13 +69,15 @@ export function PackPanel({ studio, version }: PackPanelProps) {
         version,
         textures,
         icon: meta.icon,
+        lookup: (id) => catalog.byId.get(id),
+        mcmeta: (id) => catalog.getMcmeta(id),
       })
       downloadBlob(blob, `${safeFileName(meta.name, 'resourcepack')}.zip`)
       const included = textures.length - report.skipped.length
       if (report.skipped.length) {
         notify(
-          `${included}개 텍스처로 팩을 만들었습니다. ${report.skipped.length}개는 ${version.id}에서 지원하지 않아 제외했어요: ${report.skipped
-            .map((s) => getTexture(s.textureId)?.nameKo ?? s.textureId)
+          `${included}개 텍스처로 팩을 만들었습니다. ${report.skipped.length}개는 ${version.id}에 없는 텍스처라 제외했어요: ${report.skipped
+            .map((s) => s.textureId)
             .join(', ')}`,
           'warning',
         )
@@ -115,11 +127,11 @@ export function PackPanel({ studio, version }: PackPanelProps) {
             {pendingCurrent ? (
               <li className="flex items-center gap-2 rounded-lg border border-dashed border-gold-400/50 bg-gold-400/5 px-2 py-1.5 text-xs text-gold-400">
                 <Pencil className="size-3.5 shrink-0" aria-hidden />
-                <span className="flex-1 truncate">편집 중: {getTexture(current.textureId)?.nameKo} (다운로드 시 자동 포함)</span>
+                <span className="flex-1 truncate">편집 중: {catalog.byId.get(current.textureId)?.nameKo ?? current.textureId} (다운로드 시 자동 포함)</span>
               </li>
             ) : null}
-            {items.map(({ tex, def, url }) => {
-              const locked = !isAtLeast(version.id, def.minVersion)
+            {items.map(({ tex, def, name, url }) => {
+              const locked = !def
               return (
                 <li
                   key={tex.textureId}
@@ -131,17 +143,17 @@ export function PackPanel({ studio, version }: PackPanelProps) {
                     <img src={url} alt="" className="pixelated size-6 object-contain" />
                   </span>
                   <button type="button" className="min-w-0 flex-1 text-left" onClick={() => studio.selectTexture(tex.textureId)}>
-                    <span className="block truncate text-sm text-ink-100">{def.nameKo}</span>
+                    <span className="block truncate text-sm text-ink-100">{name}</span>
                     <span className={`block text-[10px] ${locked ? 'text-gold-400' : 'text-ink-400'}`}>
                       {tex.width}×{tex.height}
-                      {locked ? ` · ${def.minVersion}+ 전용(제외됨)` : ''}
+                      {locked ? ` · ${version.id}에 없음(제외됨)` : ''}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={() => studio.removeFromCart(tex.textureId)}
                     className="rounded p-1 text-ink-400 hover:bg-ink-700 hover:text-redstone-400"
-                    aria-label={`${def.nameKo} 목록에서 빼기`}
+                    aria-label={`${name} 목록에서 빼기`}
                   >
                     <X className="size-3.5" />
                   </button>
@@ -184,9 +196,9 @@ export function PackPanel({ studio, version }: PackPanelProps) {
           <span className="text-xs text-ink-300">팩 아이콘 (pack.png)</span>
           <select className="input cursor-pointer" value={meta.icon} onChange={(e) => setMeta({ ...meta, icon: e.target.value })}>
             <option value="auto">자동 — 수정한 텍스처 최대 4개 콜라주</option>
-            {items.map(({ def }) => (
-              <option key={def.id} value={def.id}>
-                {def.nameKo} 하나로
+            {items.map(({ tex, name }) => (
+              <option key={tex.textureId} value={tex.textureId}>
+                {name} 하나로
               </option>
             ))}
           </select>

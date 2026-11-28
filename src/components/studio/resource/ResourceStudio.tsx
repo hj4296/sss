@@ -1,10 +1,12 @@
 import { Check, Info, Keyboard, Plus } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ResourceStudio as Studio } from '../../../hooks/useResourceStudio'
+import type { CatalogState } from '../../../hooks/useVanillaCatalog'
 import { downloadBlob } from '../../../lib/download'
-import { getVersion, isAtLeast } from '../../../lib/packFormat'
+import { getVersion } from '../../../lib/packFormat'
 import { encodePng } from '../../../lib/png'
 import { VersionSelect } from '../VersionSelect'
+import { CatalogStatus } from './CatalogStatus'
 import { ColorPanel } from './ColorPanel'
 import { EditorToolbar } from './EditorToolbar'
 import { PackPanel } from './PackPanel'
@@ -16,6 +18,9 @@ interface ResourceStudioProps {
   studio: Studio
   versionId: string
   onVersion: (id: string) => void
+  catalogState: CatalogState
+  onRetry: () => void
+  onLoadFile: (file: File) => void
 }
 
 const ZOOM_STEPS = [4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56]
@@ -27,10 +32,10 @@ function stepZoom(zoom: number, delta: number) {
 }
 
 /** 리소스팩 제작 탭: 좌(검색·선택) / 중앙(픽셀 에디터) / 우(팔레트·목록·다운로드) */
-export function ResourceStudio({ studio, versionId, onVersion }: ResourceStudioProps) {
+export function ResourceStudio({ studio, versionId, onVersion, catalogState, onRetry, onLoadFile }: ResourceStudioProps) {
   const version = getVersion(versionId)
   const { current, def, prefs } = studio
-  const locked = !isAtLeast(versionId, def.minVersion)
+  const catalog = catalogState.status === 'ready' ? catalogState.catalog : null
 
   // 캔버스 영역 크기에 맞춰 자동 확대 (사용자가 직접 확대/축소하면 그 값을 유지)
   const areaRef = useRef<HTMLDivElement>(null)
@@ -45,7 +50,7 @@ export function ResourceStudio({ studio, versionId, onVersion }: ResourceStudioP
     })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [])
+  }, [studio.ready])
   useEffect(() => {
     setAutoFit(true)
   }, [current.textureId, current.scale])
@@ -124,7 +129,7 @@ export function ResourceStudio({ studio, versionId, onVersion }: ResourceStudioP
 
   const exportPng = () => {
     const bytes = encodePng(current.pixels, current.width, current.height)
-    downloadBlob(new Blob([bytes as BlobPart], { type: 'image/png' }), `${def.path.split('/').pop()}`)
+    downloadBlob(new Blob([bytes as BlobPart], { type: 'image/png' }), `${current.textureId.split('/').pop()}.png`)
   }
 
   return (
@@ -132,22 +137,41 @@ export function ResourceStudio({ studio, versionId, onVersion }: ResourceStudioP
       {/* ── 좌측 ── */}
       <aside className="panel flex max-h-[520px] flex-col gap-4 p-4 lg:max-h-none lg:min-h-0" aria-label="버전 및 텍스처 선택">
         <VersionSelect value={versionId} onChange={onVersion} mode="resource" />
-        <TextureBrowser
-          versionId={versionId}
-          activeId={current.textureId}
-          cart={studio.cart}
-          dirtyId={studio.isDirty ? current.textureId : null}
-          onSelect={studio.selectTexture}
-        />
+        <CatalogStatus state={catalogState} versionId={versionId} onRetry={onRetry} onFile={onLoadFile} />
+        {catalog ? (
+          <TextureBrowser
+            catalog={catalog}
+            activeId={current.textureId}
+            cart={studio.cart}
+            dirtyId={studio.isDirty ? current.textureId : null}
+            onSelect={studio.selectTexture}
+          />
+        ) : null}
       </aside>
 
       {/* ── 중앙 ── */}
+      {!studio.ready || !def || !catalog ? (
+        <section className="panel flex min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center lg:col-span-2" aria-live="polite">
+          <div className="grid grid-cols-4 gap-1" aria-hidden>
+            {Array.from({ length: 16 }).map((_, i) => (
+              <span key={i} className="size-3 animate-pulse rounded-sm bg-ink-600" style={{ animationDelay: `${(i % 4) * 90 + Math.floor(i / 4) * 90}ms` }} />
+            ))}
+          </div>
+          <p className="text-sm font-semibold text-ink-200">
+            {catalogState.status === 'error' ? '게임 텍스처가 준비되면 여기에서 편집할 수 있습니다.' : `${versionId} 게임 텍스처를 준비하는 중…`}
+          </p>
+          <p className="max-w-md text-xs leading-relaxed text-ink-400">
+            이 사이트는 마인크래프트 파일을 보관하지 않습니다. 사용자의 브라우저가 모장 공식 서버(또는 직접 고른 내 게임 파일)에서 원본 텍스처를 읽어 옵니다.
+          </p>
+        </section>
+      ) : (
+      <>
       <section className="scrollbar-thin flex min-w-0 flex-col gap-3 lg:min-h-0 lg:overflow-y-auto lg:pr-1" aria-label="픽셀 아트 에디터">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-0 flex-1">
             <h2 className="flex items-center gap-2 text-lg font-black text-white">
               {def.nameKo}
-              <span className="text-sm font-medium text-ink-400">{def.nameEn}</span>
+              {def.nameEn !== def.nameKo ? <span className="text-sm font-medium text-ink-400">{def.nameEn}</span> : null}
               {studio.isDirty ? (
                 <span className="rounded-full bg-gold-400/15 px-2 py-0.5 text-[10px] font-bold text-gold-400">저장 안 됨</span>
               ) : studio.isInCart ? (
@@ -192,13 +216,6 @@ export function ResourceStudio({ studio, versionId, onVersion }: ResourceStudioP
           onExportPng={exportPng}
         />
 
-        {locked ? (
-          <p className="flex items-start gap-2 rounded-lg border border-gold-400/40 bg-gold-400/10 px-3 py-2 text-xs text-gold-400">
-            <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-            선택한 버전({versionId})에서는 이 GUI 아이콘을 개별 파일로 바꿀 수 없어 다운로드 시 제외됩니다. 1.20.2 이상을 선택해 주세요.
-          </p>
-        ) : null}
-
         <div className="panel relative flex min-h-[320px] flex-1 shrink-0 overflow-auto p-4 sm:p-6 lg:min-h-[380px]">
           <div ref={areaRef} className="pointer-events-none absolute inset-4 sm:inset-6" aria-hidden />
           <div className="m-auto">
@@ -230,14 +247,16 @@ export function ResourceStudio({ studio, versionId, onVersion }: ResourceStudioP
           </p>
         ) : null}
 
-        <TexturePreview def={def} pixels={current.pixels} width={current.width} height={current.height} cart={studio.cart} />
+        <TexturePreview def={def} pixels={current.pixels} width={current.width} height={current.height} cart={studio.cart} catalog={catalog} />
       </section>
 
       {/* ── 우측 ── */}
       <aside className="scrollbar-thin flex flex-col gap-4 lg:min-h-0 lg:overflow-y-auto lg:pr-1" aria-label="색상 및 다운로드">
         <ColorPanel color={prefs.color} onColor={studio.setColor} pixels={current.pixels} recent={prefs.recent} />
-        <PackPanel studio={studio} version={version} />
+        <PackPanel studio={studio} version={version} catalog={catalog} />
       </aside>
+      </>
+      )}
     </div>
   )
 }

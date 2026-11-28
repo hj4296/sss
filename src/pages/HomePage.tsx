@@ -1,33 +1,49 @@
 import {
+  Apple,
   ArrowRight,
+  Axe,
   BookOpen,
+  Box,
   Brush,
+  Crosshair,
   Gauge,
+  Gem,
+  Heart,
   Layers,
   Lock,
   MonitorSmartphone,
   PackageOpen,
+  Pickaxe,
   Search,
+  Shield,
   Sun,
+  Sword,
   WavesHorizontal,
 } from 'lucide-react'
-import { useMemo, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AdSlot } from '../components/AdSlot'
 import { SITE } from '../config/site'
-import { getTexture, TEXTURES } from '../data/textureCatalog'
 import { MC_VERSIONS } from '../data/versions'
 import { useDocumentMeta } from '../hooks/useDocumentMeta'
-import { pixelMapToPixels } from '../lib/pixels'
-import { pixelsToDataUrl } from '../lib/png'
 
-const SHOWCASE = ['diamond_sword', 'golden_apple', 'grass_block_side', 'diamond_pickaxe', 'heart_full', 'tnt_side', 'bow', 'diamond_ore', 'cookie']
+const SHOWCASE: { icon: ReactNode; label: string; tone: string }[] = [
+  { icon: <Sword className="size-9" />, label: '검', tone: 'text-diamond-300' },
+  { icon: <Pickaxe className="size-9" />, label: '곡괭이', tone: 'text-ink-200' },
+  { icon: <Apple className="size-9" />, label: '사과', tone: 'text-redstone-400' },
+  { icon: <Box className="size-9" />, label: '블록', tone: 'text-grass-400' },
+  { icon: <Heart className="size-9" />, label: '하트', tone: 'text-redstone-400' },
+  { icon: <Axe className="size-9" />, label: '도끼', tone: 'text-gold-400' },
+  { icon: <Shield className="size-9" />, label: '방어구', tone: 'text-ink-200' },
+  { icon: <Gem className="size-9" />, label: '광석', tone: 'text-diamond-300' },
+  { icon: <Crosshair className="size-9" />, label: '조준점', tone: 'text-white' },
+]
 
 const FEATURES: { icon: ReactNode; title: string; body: string }[] = [
   {
     icon: <Search className="size-5" />,
     title: '검색해서 바로 선택',
-    body: `다이아몬드 검, 곡괭이, 잔디 블록, 황금 사과, 하트·조준점까지 ${TEXTURES.length}종. 한글·영어·초성(ㄷㅇㅁㄷ)으로 찾고 클릭 한 번이면 캔버스에 열립니다.`,
+    body: '게임에 있는 모든 아이템·블록·HUD 아이콘 원본 텍스처(1.21.11 기준 약 2,000개)를 한글·영어·초성(ㄷㅇㅇㅁㄷ)으로 찾고, 클릭 한 번이면 캔버스에 열립니다.',
   },
   {
     icon: <Brush className="size-5" />,
@@ -52,13 +68,13 @@ const FEATURES: { icon: ReactNode; title: string; body: string }[] = [
   {
     icon: <Lock className="size-5" />,
     title: '서버 없이 100% 브라우저',
-    body: '그림과 설정은 내 브라우저 밖으로 나가지 않습니다. 회원가입·설치 없이 바로 .zip을 받으세요.',
+    body: '원본 텍스처는 브라우저가 모장 공식 서버에서 직접 받고, 내 그림과 설정은 브라우저 밖으로 나가지 않습니다. 회원가입·설치 없이 바로 .zip을 받으세요.',
   },
 ]
 
 const STEPS = [
   { title: '항목 고르기', body: '왼쪽 검색창에서 바꾸고 싶은 아이템·블록·아이콘을 찾아 선택합니다.' },
-  { title: '도트 찍기', body: '스타터 도트 위에 마우스로 점을 찍어 나만의 스타일로 고칩니다.' },
+  { title: '도트 찍기', body: '게임 원본 텍스처 위에 마우스로 점을 찍어 나만의 스타일로 고칩니다.' },
   { title: '.zip 받기', body: '팩 이름을 적고 다운로드 → resourcepacks 폴더에 넣으면 끝!' },
 ]
 
@@ -69,15 +85,6 @@ export default function HomePage() {
       '설치 없이 브라우저에서 마인크래프트 리소스팩(텍스처 도트)과 Iris/OptiFine 쉐이더팩을 만들고 .zip으로 바로 내려받는 무료 웹 스튜디오.',
     path: '/',
   })
-
-  const thumbs = useMemo(
-    () =>
-      SHOWCASE.map((id) => {
-        const t = getTexture(id)!
-        return { id, name: t.nameKo, url: pixelsToDataUrl(pixelMapToPixels(t.pixels), t.width, t.height) }
-      }),
-    [],
-  )
 
   const newest = MC_VERSIONS[0].id
   const oldest = MC_VERSIONS[MC_VERSIONS.length - 1].id
@@ -123,7 +130,7 @@ export default function HomePage() {
             </div>
             <dl className="mt-10 grid max-w-md grid-cols-3 gap-4">
               {[
-                { k: '내장 텍스처', v: `${TEXTURES.length}종` },
+                { k: '편집 가능 텍스처', v: '2,000+' },
                 { k: '지원 버전', v: `${MC_VERSIONS.length}개` },
                 { k: '쉐이더 프리셋', v: '6종' },
               ].map((s) => (
@@ -144,13 +151,14 @@ export default function HomePage() {
                 <span className="ml-2 font-mono text-[11px] text-ink-400">assets/minecraft/textures/item/…</span>
               </div>
               <div className="grid grid-cols-3 gap-3">
-                {thumbs.map((t, i) => (
+                {SHOWCASE.map((t, i) => (
                   <div
-                    key={t.id}
-                    className="checkerboard flex aspect-square items-center justify-center rounded-lg ring-1 ring-white/5"
+                    key={t.label}
+                    className={`checkerboard flex aspect-square flex-col items-center justify-center gap-1.5 rounded-lg ring-1 ring-white/5 ${t.tone}`}
                     style={{ animation: `float 4s ease-in-out ${i * 0.25}s infinite` }}
                   >
-                    <img src={t.url} alt="" className="pixelated w-3/4" />
+                    {t.icon}
+                    <span className="text-[11px] font-semibold text-ink-300">{t.label}</span>
                   </div>
                 ))}
               </div>

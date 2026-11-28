@@ -1,5 +1,5 @@
 import { Brush, Sun } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ResourceStudio } from '../components/studio/resource/ResourceStudio'
 import { ShaderStudio } from '../components/studio/shader/ShaderStudio'
@@ -9,6 +9,7 @@ import { useDocumentMeta } from '../hooks/useDocumentMeta'
 import { usePersistentState } from '../hooks/usePersistentState'
 import { useResourceStudio } from '../hooks/useResourceStudio'
 import { useShaderStudio } from '../hooks/useShaderStudio'
+import { useVanillaCatalog } from '../hooks/useVanillaCatalog'
 
 type Tab = 'resource' | 'shader'
 
@@ -20,9 +21,31 @@ export default function StudioPage() {
   const notify = useToast()
   const [versionId, setVersionId] = usePersistentState<string>('pf.version.v1', DEFAULT_VERSION_ID, isVersion)
 
+  // 게임 원본 텍스처는 리소스팩 탭을 처음 열 때부터 불러옴
+  const [resourceOpened, setResourceOpened] = useState(tab === 'resource')
+  useEffect(() => {
+    if (tab === 'resource') setResourceOpened(true)
+  }, [tab])
+  const vanilla = useVanillaCatalog(versionId, resourceOpened)
+  const catalog = vanilla.state.status === 'ready' ? vanilla.state.catalog : null
+
   // 두 탭의 상태는 페이지에서 유지 → 탭을 바꿔도 작업이 사라지지 않음
-  const resource = useResourceStudio(notify)
+  const resource = useResourceStudio(notify, catalog)
   const shader = useShaderStudio()
+
+  const loadJar = async (file: File) => {
+    try {
+      const id = await vanilla.loadFromFile(file)
+      if (MC_VERSIONS.some((v) => v.id === id)) {
+        setVersionId(id)
+        notify(`내 게임 파일(${id})에서 텍스처를 불러왔습니다.`, 'success')
+      } else {
+        notify(`${id} 버전 파일을 불러왔습니다. 목록에 없는 버전이라 pack.mcmeta 는 선택한 ${versionId} 기준으로 만들어집니다.`, 'warning')
+      }
+    } catch {
+      notify('이 파일에서 텍스처를 읽지 못했습니다. .minecraft/versions 폴더의 버전 .jar 파일인지 확인해 주세요.', 'warning')
+    }
+  }
 
   useDocumentMeta({
     title: tab === 'resource' ? '리소스팩 제작 스튜디오' : '쉐이더 제작 스튜디오',
@@ -79,7 +102,14 @@ export default function StudioPage() {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'resource' ? (
-          <ResourceStudio studio={resource} versionId={versionId} onVersion={setVersionId} />
+          <ResourceStudio
+            studio={resource}
+            versionId={versionId}
+            onVersion={setVersionId}
+            catalogState={vanilla.state}
+            onRetry={vanilla.retry}
+            onLoadFile={loadJar}
+          />
         ) : (
           <ShaderStudio studio={shader} versionId={versionId} onVersion={setVersionId} />
         )}

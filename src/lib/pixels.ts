@@ -1,4 +1,4 @@
-import type { PixelMap, RGBA } from '../types'
+import type { RGBA } from '../types'
 
 export const TRANSPARENT: RGBA = 0
 
@@ -40,18 +40,6 @@ export function hexToVec3(hex: string): [number, number, number] {
   const c = hexToRgba(hex) ?? 0xffffffff
   const [r, g, b] = unpackRGBA(c)
   return [r / 255, g / 255, b / 255]
-}
-
-/** 글자 픽셀맵 → RGBA 배열 */
-export function pixelMapToPixels(map: PixelMap): RGBA[] {
-  const out: RGBA[] = []
-  for (const row of map.rows) {
-    for (const ch of row) {
-      if (ch === '.') out.push(TRANSPARENT)
-      else out.push(hexToRgba(map.legend[ch] ?? '#ff00ff') ?? TRANSPARENT)
-    }
-  }
-  return out
 }
 
 /** 최근접 이웃 확대 (16x16 → 32x32 등) */
