@@ -18,7 +18,7 @@ export const SITE = {
   /** 운영자 표시 이름 (소개·개인정보처리방침에 표시) */
   operator: '픽셀포지 스튜디오 운영자',
   /** 애드센스 게시자 ID ('ca-pub-…'). 비워 두면 광고 코드와 ads.txt 를 만들지 않습니다. */
-  adsenseClient: '',
+  adsenseClient: 'ca-pub-1785063212907681',
   /** 검색 엔진 소유 확인 코드 (meta 태그의 content 값만) */
   naverSiteVerification: 'c8acb94305e46e00de1d4e7b81c6704c44407299',
   googleSiteVerification: '',
