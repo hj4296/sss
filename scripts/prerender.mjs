@@ -30,6 +30,8 @@ function htmlFor(meta, body, { noindex = false } = {}) {
   const head = [
     noindex ? '<meta name="robots" content="noindex" />' : `<link rel="canonical" href="${esc(url)}" />`,
     noindex ? '' : `<meta property="og:url" content="${esc(url)}" />`,
+    SITE.naverSiteVerification ? `<meta name="naver-site-verification" content="${esc(SITE.naverSiteVerification)}" />` : '',
+    SITE.googleSiteVerification ? `<meta name="google-site-verification" content="${esc(SITE.googleSiteVerification)}" />` : '',
     SITE.adsenseClient
       ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${esc(SITE.adsenseClient)}" crossorigin="anonymous"></script>`
       : '',

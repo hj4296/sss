@@ -19,6 +19,9 @@ export const SITE = {
   operator: '픽셀포지 스튜디오 운영자',
   /** 애드센스 게시자 ID ('ca-pub-…'). 비워 두면 광고 코드와 ads.txt 를 만들지 않습니다. */
   adsenseClient: '',
+  /** 검색 엔진 소유 확인 코드 (meta 태그의 content 값만) */
+  naverSiteVerification: 'c8acb94305e46e00de1d4e7b81c6704c44407299',
+  googleSiteVerification: '',
   /** 멤버십(유료 플랜 예정) 페이지 노출 여부 — 미완성 페이지로 보이지 않도록 심사 중에는 false 권장 */
   showMembership: false,
   /** 정책 문서 시행일 */
