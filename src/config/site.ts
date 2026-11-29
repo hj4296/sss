@@ -12,9 +12,9 @@ export const SITE = {
   shortName: 'PixelForge',
   tagline: '브라우저에서 바로 만드는 마인크래프트 리소스팩 & 쉐이더',
   /** 끝에 / 없이. 예: 'https://pixelforge.kr' */
-  url: 'https://example.pages.dev',
+  url: 'https://pixelforgedist.xyz',
   /** 문의 페이지에 표시할 이메일 */
-  contactEmail: '',
+  contactEmail: 'gimboltz@gmail.com',
   /** 운영자 표시 이름 (소개·개인정보처리방침에 표시) */
   operator: '픽셀포지 스튜디오 운영자',
   /** 애드센스 게시자 ID ('ca-pub-…'). 비워 두면 광고 코드와 ads.txt 를 만들지 않습니다. */
