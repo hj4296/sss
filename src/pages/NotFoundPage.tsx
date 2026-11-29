@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
 import { useDocumentMeta } from '../hooks/useDocumentMeta'
+import { PAGES } from '../seo/pages'
 
 export default function NotFoundPage() {
-  useDocumentMeta({ title: '페이지를 찾을 수 없습니다', description: '요청한 페이지가 없습니다.', path: '/404' })
+  useDocumentMeta(PAGES.notFound)
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-24 text-center">
       <p className="font-pixel text-4xl text-grass-400">404</p>

@@ -22,10 +22,10 @@ import {
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { AdSlot } from '../components/AdSlot'
 import { SITE } from '../config/site'
 import { MC_VERSIONS } from '../data/versions'
 import { useDocumentMeta } from '../hooks/useDocumentMeta'
+import { PAGES } from '../seo/pages'
 
 const SHOWCASE: { icon: ReactNode; label: string; tone: string }[] = [
   { icon: <Sword className="size-9" />, label: '검', tone: 'text-diamond-300' },
@@ -79,12 +79,7 @@ const STEPS = [
 ]
 
 export default function HomePage() {
-  useDocumentMeta({
-    title: '마인크래프트 리소스팩 & 쉐이더 만들기',
-    description:
-      '설치 없이 브라우저에서 마인크래프트 리소스팩(텍스처 도트)과 Iris/OptiFine 쉐이더팩을 만들고 .zip으로 바로 내려받는 무료 웹 스튜디오.',
-    path: '/',
-  })
+  useDocumentMeta(PAGES.home)
 
   const newest = MC_VERSIONS[0].id
   const oldest = MC_VERSIONS[MC_VERSIONS.length - 1].id
@@ -229,7 +224,7 @@ export default function HomePage() {
               각 버전의 리소스팩 포맷 번호는 게임 파일(version.json)에서 직접 확인한 값입니다. 버전만 고르면 나머지는 자동입니다.
             </p>
           </div>
-          <Link to="/guides#pack-format" className="btn-secondary shrink-0">
+          <Link to="/guides/pack-format-table" className="btn-secondary shrink-0">
             버전별 포맷 표 보기
           </Link>
         </div>
@@ -237,15 +232,14 @@ export default function HomePage() {
 
       {/* ── 광고 · 가이드 연결 ── */}
       <section className="mx-auto max-w-6xl px-4 pb-20 sm:px-6" aria-labelledby="guide-links-title">
-        <AdSlot className="mb-8" />
         <h2 id="guide-links-title" className="text-2xl font-black text-white">
           처음이라면 가이드부터
         </h2>
         <ul className="mt-6 grid gap-4 md:grid-cols-3">
           {[
-            { to: '/guides#resource-pack', title: '리소스팩 적용 방법', body: '다운로드한 .zip을 게임에 넣고 켜는 방법', icon: <PackageOpen className="size-5" /> },
-            { to: '/guides#iris', title: 'Iris로 쉐이더 켜기', body: 'Fabric + Iris 설치부터 쉐이더 선택까지', icon: <Sun className="size-5" /> },
-            { to: '/guides#troubleshooting', title: '문제 해결 FAQ', body: '"호환되지 않음", 보라색 체크무늬 등', icon: <BookOpen className="size-5" /> },
+            { to: '/guides/apply-resource-pack', title: '리소스팩 적용 방법', body: '다운로드한 .zip을 게임에 넣고 켜는 방법', icon: <PackageOpen className="size-5" /> },
+            { to: '/guides/install-iris-shaders', title: 'Iris로 쉐이더 켜기', body: 'Fabric + Iris 설치부터 쉐이더 선택까지', icon: <Sun className="size-5" /> },
+            { to: '/guides/troubleshooting', title: '문제 해결 FAQ', body: '"호환되지 않음", 보라색 체크무늬 등', icon: <BookOpen className="size-5" /> },
           ].map((g) => (
             <li key={g.to}>
               <Link to={g.to} className="panel group flex h-full items-start gap-4 p-5 transition-colors hover:border-grass-500/60">

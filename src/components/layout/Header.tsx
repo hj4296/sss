@@ -1,13 +1,15 @@
 import { Menu, Sparkles, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
+import { SITE } from '../../config/site'
 import { Logo } from './Logo'
 
 const NAV = [
   { to: '/', label: '홈', end: true },
   { to: '/studio', label: '스튜디오' },
-  { to: '/guides', label: '적용 가이드' },
-  { to: '/pricing', label: '멤버십' },
+  { to: '/guides', label: '가이드' },
+  ...(SITE.showMembership ? [{ to: '/pricing', label: '멤버십' }] : []),
+  { to: '/about', label: '소개' },
 ]
 
 export function Header() {

@@ -79,6 +79,22 @@ npm run preview   # 빌드 결과 미리보기
 
 Node.js 22.12 이상이 필요합니다 (`.nvmrc`).
 
+## 배포 전 설정 (애드센스 심사 대비)
+
+`src/config/site.ts` 한 곳만 채우면 됩니다.
+
+| 항목 | 설명 |
+|---|---|
+| `url` | 실제 도메인 (끝에 `/` 없이). 정규 주소·`sitemap.xml`·`robots.txt`에 쓰입니다. |
+| `contactEmail` | 문의 페이지·개인정보처리방침에 표시할 이메일 |
+| `operator` | 운영자 표시 이름 |
+| `adsenseClient` | 애드센스 게시자 ID(`ca-pub-…`). 넣으면 모든 페이지 `<head>`에 애드센스 코드, 사이트 최상위에 `ads.txt`가 자동 생성됩니다. |
+| `showMembership` | 멤버십(준비 중) 페이지 노출 여부. 심사 중에는 `false` 권장 |
+
+`npm run build` 는 마지막에 `scripts/prerender.mjs` 로 모든 주소(홈, 스튜디오, 가이드 목록·글 16편, 소개, 문의, 개인정보처리방침, 이용약관)를 **내용이 채워진 HTML**로 미리 만들고, 진짜 404 응답용 `404.html`, `sitemap.xml`, `robots.txt`(+`ads.txt`)를 생성합니다. 설정이 비어 있으면 빌드 끝에 경고가 표시됩니다.
+
+가이드 글은 `src/data/articles.ts` 에 있습니다. 글을 추가하면 목록·정적 페이지·sitemap 에 자동으로 반영됩니다.
+
 ## Cloudflare Pages 배포
 
 1. Cloudflare 대시보드 → Workers & Pages → 만들기 → Pages → 이 저장소 연결
@@ -89,7 +105,7 @@ Node.js 22.12 이상이 필요합니다 (`.nvmrc`).
    - 환경 변수(필요 시): `NODE_VERSION = 22`
 3. 배포 후 `src/config/site.ts`의 `url`, `public/robots.txt`, `public/sitemap.xml`의 주소를 실제 도메인으로 바꿔 다시 배포
 
-`dist/`에 최상위 `404.html`이 없으므로 Cloudflare Pages가 자동으로 SPA 방식(모든 경로 → `index.html`)으로 서비스합니다. 그래서 `/studio`, `/guides` 같은 주소로 바로 들어가도 동작하며, 별도 `_redirects` 파일이 필요 없습니다.
+모든 주소가 `studio.html`, `guides/<글>.html` 같은 정적 파일로 만들어지므로 Cloudflare Pages가 `/studio`, `/guides/<글>` 주소에 해당 파일을 그대로 보냅니다. 없는 주소에는 `404.html`이 404 상태 코드와 함께 나갑니다. 새 페이지(경로)를 추가할 때는 `src/seo/pages.ts` 의 `allRoutes()`에도 넣어 주세요.
 
 ## 데이터 확장 방법
 

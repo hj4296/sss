@@ -2,6 +2,7 @@ import { Check, Crown, Minus, Sparkles, Zap } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useToast } from '../components/ui/Toast'
 import { useDocumentMeta } from '../hooks/useDocumentMeta'
+import { PAGES } from '../seo/pages'
 
 const FREE = [
   '게임의 모든 아이템·블록·HUD 원본 텍스처 검색·편집',
@@ -41,11 +42,7 @@ function Cell({ v }: { v: boolean | string }) {
 
 export default function PricingPage() {
   const notify = useToast()
-  useDocumentMeta({
-    title: '멤버십 안내',
-    description: '무료 플랜으로 리소스팩·쉐이더팩을 제한 없이 만들고, 출시 예정인 프로 멤버십의 고급 기능을 확인하세요.',
-    path: '/pricing',
-  })
+  useDocumentMeta(PAGES.pricing)
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-14 sm:px-6">
