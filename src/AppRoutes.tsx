@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { Layout } from './components/layout/Layout'
+import { StudioGuide } from './components/StudioGuide'
 import { SITE } from './config/site'
 import AboutPage from './pages/AboutPage'
 import ArticlePage from './pages/ArticlePage'
@@ -41,9 +42,12 @@ export function AppRoutes() {
         <Route
           path="studio"
           element={
-            <Suspense fallback={<StudioLoading />}>
-              <StudioPage />
-            </Suspense>
+            <>
+              <Suspense fallback={<StudioLoading />}>
+                <StudioPage />
+              </Suspense>
+              <StudioGuide />
+            </>
           }
         />
         <Route path="guides" element={<GuidesPage />} />
