@@ -63,7 +63,9 @@ const sitemap = [
   '',
 ].join('\n')
 await fs.writeFile(path.join(dist, 'sitemap.xml'), sitemap)
-await fs.writeFile(path.join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE.url}/sitemap.xml\n`)
+// 서치 콘솔이 예전 실패 결과를 붙잡고 있을 때 새 이름으로 제출할 수 있도록 같은 내용을 하나 더 만듦
+await fs.writeFile(path.join(dist, 'sitemap-pages.xml'), sitemap)
+await fs.writeFile(path.join(dist, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE.url}/sitemap.xml\nSitemap: ${SITE.url}/sitemap-pages.xml\n`)
 
 if (SITE.adsenseClient) {
   const pub = SITE.adsenseClient.replace(/^ca-/, '')
