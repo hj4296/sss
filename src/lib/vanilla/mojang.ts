@@ -54,9 +54,17 @@ export async function getVersionInfo(id: string): Promise<VersionInfo> {
 
 /**
  * 한국어 이름(ko_kr.json)은 jar 가 아니라 에셋 서버에 따로 있습니다.
- * 네트워크·브라우저 정책 때문에 못 받으면 null (영어 이름 + 내장 한국어 검색어로 대체)
+ * 그 서버는 다른 사이트의 브라우저 요청을 허용하지 않으므로, 우리 사이트의 중계 함수(/api/ko-lang)로 받습니다.
+ * 중계를 못 쓰는 환경(로컬 개발 등)에서는 직접 요청을 한 번 더 시도하고, 그래도 안 되면 null
+ * (영어 이름 + 내장 한국어 검색어로 대체)
  */
 export async function fetchKoreanLang(assetIndexUrl: string): Promise<Record<string, string> | null> {
+  try {
+    const res = await fetch(`/api/ko-lang?index=${encodeURIComponent(assetIndexUrl)}`)
+    if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) return (await res.json()) as Record<string, string>
+  } catch {
+    /* 중계 함수 없음 → 아래 직접 요청 */
+  }
   try {
     const idx = (await (await fetch(assetIndexUrl)).json()) as { objects: Record<string, { hash: string }> }
     const obj = idx.objects['minecraft/lang/ko_kr.json']

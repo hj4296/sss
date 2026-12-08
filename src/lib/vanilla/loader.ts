@@ -31,7 +31,22 @@ async function extractFromJar(src: ByteSource, onProgress: OnProgress, base: { l
 /** 선택한 버전의 게임 텍스처 불러오기: 브라우저 캐시 → 없으면 모장 공식 서버 */
 export async function loadVanillaVersion(versionId: string, onProgress: OnProgress): Promise<VanillaCatalog> {
   const cached = await loadCached(versionId)
-  if (cached) return buildCatalog(versionId, new Map(cached.files), cached.ko)
+  if (cached) {
+    // 예전에 한국어 이름 없이 저장된 경우, 이름 파일만 다시 받아 채움
+    if (!cached.ko) {
+      onProgress({ stage: '한국어 이름 받는 중', loadedBytes: 0, totalBytes: 0 })
+      try {
+        const ko = await fetchKoreanLang((await getVersionInfo(versionId)).assetIndexUrl)
+        if (ko) {
+          cached.ko = ko
+          void saveCached({ ...cached, savedAt: Date.now() })
+        }
+      } catch {
+        /* 오프라인 등 → 영어 이름으로 표시 */
+      }
+    }
+    return buildCatalog(versionId, new Map(cached.files), cached.ko)
+  }
 
   onProgress({ stage: '모장 서버에서 버전 정보 확인 중', loadedBytes: 0, totalBytes: 0 })
   const info = await getVersionInfo(versionId)
