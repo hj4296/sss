@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>실행기</title>
+</head>
+<body>
+<script>
+// 인공지능이 만든 코드를 돌리는 곳.
+// 이 틀은 sandbox="allow-scripts" (출처 없음) 로 띄워서 사이트 로그인 쿠키·서버 주소에 닿지 못합니다.
+// 코드는 다시 별도 작업자(Web Worker)에서 돌려 화면이 멈추지 않고, 시간이 넘으면 바로 끊습니다.
+(() => {
+  'use strict';
+  const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v314.0.8/full/';
+  const post = (m) => parent.postMessage(m, '*');
+
+  // ── 파이썬 작업자 ──────────────────────────────────────────
+  const PY_SRC = `
+let pyodide = null;
+const b64ToBytes = (b64) => { const s = atob(b64); const o = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i); return o; };
+const bytesToB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+let current = null;
+function out(stream, text) { if (current) postMessage({ type: 'out', id: current, stream, text }); }
+
+async function init(indexURL) {
+  postMessage({ type: 'status', text: '파이썬을 내려받는 중… (처음 한 번만 조금 걸려요)' });
+  const mod = await import(indexURL + 'pyodide.mjs');
+  pyodide = await mod.loadPyodide({ indexURL });
+  pyodide.setStdout({ batched: (s) => out('stdout', s + '\\n') });
+  pyodide.setStderr({ batched: (s) => out('stderr', s + '\\n') });
+  await pyodide.loadPackage('micropip', { messageCallback: () => {} });
+  pyodide.runPython("import os, sys\\nos.environ['MPLBACKEND']='AGG'\\nos.makedirs('/project', exist_ok=True)");
+  postMessage({ type: 'status', text: '파이썬 준비 완료' });
+}
+
+function walk(dir, base, acc) {
+  const FS = pyodide.FS;
+  for (const name of FS.readdir(dir)) {
+    if (name === '.' || name === '..' || name === '__pycache__' || name === '.ipynb_checkpoints') continue;
+    const full = dir + '/' + name;
+    const rel = base ? base + '/' + name : name;
+    const st = FS.stat(full);
+    if (FS.isDir(st.mode)) walk(full, rel, acc);
+    else if (st.size <= 25 * 1024 * 1024) acc[rel] = FS.readFile(full);
+  }
+  return acc;
+}
+
+function encode(path, bytes) {
+  let text = null;
+  if (!bytes.subarray(0, 8000).includes(0)) {
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { text = null; }
+  }
+  return text !== null ? { content: text } : { content: bytesToB64(bytes), binary: true };
+}
+
+onmessage = async (e) => {
+  const { id, code, files, indexURL } = e.data;
+  current = id;
+  try {
+    if (!pyodide) await init(indexURL);
+    const FS = pyodide.FS;
+    pyodide.runPython("import shutil, os\\nos.chdir('/')\\nshutil.rmtree('/project', ignore_errors=True)\\nos.makedirs('/project', exist_ok=True)\\nos.chdir('/project')");
+    const before = {};
+    for (const [p, f] of Object.entries(files || {})) {
+      const full = '/project/' + p;
+      const dir = full.slice(0, full.lastIndexOf('/'));
+      FS.mkdirTree(dir);
+      const bytes = f.binary ? b64ToBytes(f.content) : new TextEncoder().encode(f.content);
+      FS.writeFile(full, bytes);
+      before[p] = f.binary ? 'b:' + f.content : 't:' + f.content;
+    }
+    postMessage({ type: 'status', id, text: '필요한 꾸러미를 불러오는 중…' });
+    try { await pyodide.loadPackagesFromImports(code); } catch (err) { out('stderr', '[꾸러미 불러오기 실패] ' + err + '\\n'); }
+    postMessage({ type: 'started', id });
+    const globals = pyodide.globals.get('dict')();
+    let result, error;
+    try {
+      const r = await pyodide.runPythonAsync(code, { globals, filename: 'main.py' });
+      if (r !== undefined && r !== null) {
+        try { result = r.toString(); } catch { result = String(r); }
+        if (r && typeof r.destroy === 'function') r.destroy();
+      }
+    } catch (err) {
+      error = String(err && err.message || err);
+    } finally {
+      globals.destroy();
+    }
+    // 바뀐 파일 모으기
+    const after = walk('/project', '', {});
+    const changed = {};
+    for (const [p, bytes] of Object.entries(after)) {
+      const enc = encode(p, bytes);
+      const key = (enc.binary ? 'b:' : 't:') + enc.content;
+      if (before[p] !== key) changed[p] = enc;
+    }
+    const deleted = Object.keys(before).filter((p) => !(p in after));
+    postMessage({ type: 'done', id, result, error, changed, deleted });
+  } catch (err) {
+    postMessage({ type: 'done', id, error: '파이썬 실행기 오류: ' + String(err && err.message || err) });
+  } finally {
+    current = null;
+  }
+};
+`;
+
+  // ── 자바스크립트 작업자 (실행마다 새로) ─────────────────────
+  const JS_SRC = `
+const fmt = (args) => args.map((x) => {
+  if (typeof x === 'string') return x;
+  if (x instanceof Error) return x.stack || String(x);
+  try { return JSON.stringify(x, (k, v) => typeof v === 'bigint' ? v.toString() + 'n' : v, 2); } catch { return String(x); }
+}).join(' ');
+const bytesToB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+for (const k of ['log', 'info', 'warn', 'error', 'debug', 'table']) {
+  console[k] = (...a) => postMessage({ type: 'out', stream: k === 'error' || k === 'warn' ? 'stderr' : 'stdout', text: fmt(a) + '\\n' });
+}
+self.onmessage = async (e) => {
+  const OUT = {};
+  const writeFile = (path, data) => {
+    if (data instanceof Uint8Array || data instanceof ArrayBuffer) OUT[path] = { content: bytesToB64(new Uint8Array(data)), binary: true };
+    else OUT[path] = { content: String(data) };
+  };
+  try {
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const fn = new AsyncFunction('FILES', 'writeFile', e.data.code);
+    const r = await fn(e.data.files || {}, writeFile);
+    postMessage({ type: 'done', result: r === undefined ? undefined : fmt([r]), changed: OUT });
+  } catch (err) {
+    postMessage({ type: 'done', error: (err && err.stack) || String(err), changed: OUT });
+  }
+};
+`;
+
+  let py = null;
+  let pyBusy = null; // { id, timer }
+  const jsWorkers = new Map(); // id → { worker, timer }
+
+  function pyWorker() {
+    if (!py) {
+      // 파이썬(파이오다이드 314)은 모듈 작업자만 지원합니다. 그런데 출처 없는 틀에서는
+      // blob: 주소 모듈 작업자가 뜨지 않아서 data: 주소로 만듭니다.
+      try {
+        py = new Worker('data:text/javascript;charset=utf-8,' + encodeURIComponent(PY_SRC), { type: 'module' });
+      } catch {
+        py = new Worker(URL.createObjectURL(new Blob([PY_SRC], { type: 'text/javascript' })), { type: 'module' });
+      }
+      py.onmessage = (e) => {
+        const m = e.data;
+        if (m.type === 'started' && pyBusy && pyBusy.id === m.id) {
+          clearTimeout(pyBusy.timer);
+          pyBusy.timer = setTimeout(() => killPy(m.id, '시간 초과: ' + pyBusy.limit + '초 안에 끝나지 않아 멈췄어요 (무한 반복인지 확인하세요).'), pyBusy.limit * 1000);
+        }
+        if (m.type === 'done' && pyBusy && pyBusy.id === m.id) {
+          clearTimeout(pyBusy.timer);
+          pyBusy = null;
+        }
+        post({ kind: 'python', ...m });
+      };
+      py.onerror = (e) => {
+        e.preventDefault();
+        if (pyBusy) {
+          clearTimeout(pyBusy.timer);
+          post({ kind: 'python', type: 'done', id: pyBusy.id, error: '파이썬 실행기 오류: ' + (e.message || '알 수 없음') });
+          pyBusy = null;
+        }
+        py = null;
+      };
+    }
+    return py;
+  }
+
+  function killPy(id, reason) {
+    if (py) py.terminate();
+    py = null;
+    if (pyBusy) clearTimeout(pyBusy.timer);
+    pyBusy = null;
+    post({ kind: 'python', type: 'done', id, error: reason });
+  }
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== parent) return;
+    const m = e.data || {};
+    if (m.type === 'python') {
+      if (pyBusy) {
+        post({ kind: 'python', type: 'done', id: m.id, error: '다른 파이썬 코드가 아직 실행 중이에요.' });
+        return;
+      }
+      const limit = Math.min(Math.max(Number(m.timeout) || 120, 5), 600);
+      // 처음 내려받기는 오래 걸릴 수 있어서, 실제 실행 시작 전에는 넉넉히 기다립니다.
+      pyBusy = { id: m.id, limit, timer: setTimeout(() => killPy(m.id, '파이썬을 준비하지 못했어요 (인터넷 연결을 확인하세요).'), 180000) };
+      pyWorker().postMessage({ id: m.id, code: m.code, files: m.files, indexURL: PYODIDE });
+    } else if (m.type === 'javascript') {
+      const w = new Worker(URL.createObjectURL(new Blob([JS_SRC], { type: 'text/javascript' })));
+      const limit = Math.min(Math.max(Number(m.timeout) || 30, 2), 300);
+      const timer = setTimeout(() => {
+        w.terminate();
+        jsWorkers.delete(m.id);
+        post({ kind: 'javascript', type: 'done', id: m.id, error: '시간 초과: ' + limit + '초 안에 끝나지 않아 멈췄어요.' });
+      }, limit * 1000);
+      jsWorkers.set(m.id, { w, timer });
+      w.onmessage = (ev) => {
+        const d = ev.data;
+        post({ kind: 'javascript', id: m.id, ...d });
+        if (d.type === 'done') {
+          clearTimeout(timer);
+          w.terminate();
+          jsWorkers.delete(m.id);
+        }
+      };
+      w.onerror = (ev) => {
+        ev.preventDefault();
+        clearTimeout(timer);
+        w.terminate();
+        jsWorkers.delete(m.id);
+        post({ kind: 'javascript', type: 'done', id: m.id, error: ev.message || '문법 오류' });
+      };
+      w.postMessage({ code: m.code, files: m.files });
+    } else if (m.type === 'cancel') {
+      if (pyBusy && pyBusy.id === m.id) killPy(m.id, '사용자가 멈췄어요.');
+      const j = jsWorkers.get(m.id);
+      if (j) {
+        clearTimeout(j.timer);
+        j.w.terminate();
+        jsWorkers.delete(m.id);
+        post({ kind: 'javascript', type: 'done', id: m.id, error: '사용자가 멈췄어요.' });
+      }
+    } else if (m.type === 'reset-python') {
+      if (py) py.terminate();
+      py = null;
+      pyBusy = null;
+    }
+  });
+
+  post({ kind: 'runner', type: 'ready' });
+})();
+</script>
+</body>
+</html>

@@ -3,3 +3,4 @@ node_modules/
 public/app.js
 public/app.css
 public/*.map
+src/worker/static/

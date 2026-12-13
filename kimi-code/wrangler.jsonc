@@ -6,13 +6,7 @@
   "account_id": "82fff8d8024cea04ef12641935364db2",
   "workers_dev": true,
   "preview_urls": false,
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "run_worker_first": true,
-    "html_handling": "auto-trailing-slash",
-    "not_found_handling": "none"
-  },
+  // 화면 파일은 build.mjs 가 워커 안에 넣습니다 (src/worker/static/)
   "ai": { "binding": "AI" },
   "kv_namespaces": [{ "binding": "KV", "id": "622c13530ea64cf0be80b55d24772ac1" }],
   "observability": { "enabled": true }

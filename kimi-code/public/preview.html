@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>미리보기</title>
+<style>body{font-family:system-ui,sans-serif;color:#888;display:grid;place-items:center;height:100vh;margin:0}</style>
+</head>
+<body>
+<p>미리보기 준비 중…</p>
+<script>
+// 작업 공간 파일로 웹 페이지를 만들어 보여 주는 틀.
+// sandbox(출처 없음)로 띄워서 사이트 로그인에 닿지 못합니다.
+(() => {
+  'use strict';
+  const post = (m) => parent.postMessage(m, '*');
+
+  const MIME = {
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml',
+    ico: 'image/x-icon', bmp: 'image/bmp', avif: 'image/avif', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
+    json: 'application/json', txt: 'text/plain', html: 'text/html', htm: 'text/html', wasm: 'application/wasm',
+    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', mp4: 'video/mp4', webm: 'video/webm',
+    woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', glb: 'model/gltf-binary', gltf: 'model/gltf+json',
+  };
+  const extOf = (p) => (/\.([a-z0-9]+)$/i.exec(p) || [])[1]?.toLowerCase() || '';
+  const b64ToBytes = (b64) => { const s = atob(b64); const o = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i); return o; };
+
+  function resolve(fromFile, ref) {
+    if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) return null; // 바깥 주소, data:, # 은 그대로
+    const clean = ref.split('#')[0].split('?')[0];
+    if (!clean) return null;
+    const parts = clean.startsWith('/') ? [] : fromFile.split('/').slice(0, -1);
+    for (const seg of clean.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') parts.pop();
+      else parts.push(seg);
+    }
+    try { return decodeURIComponent(parts.join('/')); } catch { return parts.join('/'); }
+  }
+
+  function build(files, entry) {
+    const urls = {};
+    const text = (p) => (files[p] && !files[p].binary ? files[p].content : '');
+    const blob = (p, content, type) => (urls[p] = URL.createObjectURL(new Blob([content], { type })));
+
+    // 1) 그림·글꼴 등
+    for (const [p, f] of Object.entries(files)) {
+      const ext = extOf(p);
+      if (['css', 'js', 'mjs', 'html', 'htm'].includes(ext)) continue;
+      blob(p, f.binary ? b64ToBytes(f.content) : f.content, MIME[ext] || 'application/octet-stream');
+    }
+    // 2) CSS (url(...) 바꾸기)
+    const fixCss = (css, from) =>
+      css.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, ref) => {
+        const r = resolve(from, ref.trim());
+        return r && urls[r] ? `url("${urls[r]}")` : m;
+      }).replace(/@import\s+(['"])([^'"]+)\1/g, (m, q, ref) => {
+        const r = resolve(from, ref);
+        return r && urls[r] ? `@import "${urls[r]}"` : m;
+      });
+    const cssFiles = Object.keys(files).filter((p) => extOf(p) === 'css');
+    for (let pass = 0; pass < 2; pass++) for (const p of cssFiles) blob(p, fixCss(text(p), p), 'text/css');
+    // 3) 자바스크립트 (상대 경로 import 바꾸기)
+    const jsDone = new Set();
+    const jsBusy = new Set();
+    const IMPORT_RE = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"])(\.{1,2}\/[^'"]+|\/[^'"]+)\2/g;
+    const fixJs = (code, from) =>
+      code.replace(IMPORT_RE, (m, pre, q, ref) => {
+        const r = resolve(from, ref);
+        if (!r || !files[r]) return m;
+        if (['js', 'mjs'].includes(extOf(r))) makeJs(r);
+        return urls[r] ? pre + q + urls[r] + q : m;
+      });
+    function makeJs(p) {
+      if (jsDone.has(p) || jsBusy.has(p)) return;
+      jsBusy.add(p);
+      const code = fixJs(text(p), p);
+      blob(p, code, 'text/javascript');
+      jsBusy.delete(p);
+      jsDone.add(p);
+    }
+    for (const p of Object.keys(files)) if (['js', 'mjs'].includes(extOf(p))) makeJs(p);
+
+    // 4) HTML
+    const doc = new DOMParser().parseFromString(text(entry), 'text/html');
+    const attrs = [['script', 'src'], ['link', 'href'], ['img', 'src'], ['source', 'src'], ['video', 'src'], ['video', 'poster'], ['audio', 'src'], ['iframe', 'src'], ['embed', 'src'], ['object', 'data'], ['input', 'src']];
+    for (const [tag, attr] of attrs) {
+      for (const el of doc.querySelectorAll(`${tag}[${attr}]`)) {
+        const r = resolve(entry, el.getAttribute(attr));
+        if (r && urls[r]) el.setAttribute(attr, urls[r]);
+        else if (r && files[r] && ['html', 'htm'].includes(extOf(r))) el.setAttribute(attr, 'about:blank');
+      }
+    }
+    for (const a of doc.querySelectorAll('a[href]')) {
+      const r = resolve(entry, a.getAttribute('href'));
+      if (r && files[r]) {
+        if (['html', 'htm'].includes(extOf(r))) a.setAttribute('data-kimi-nav', r);
+        else if (urls[r]) a.setAttribute('href', urls[r]);
+      }
+    }
+    for (const el of doc.querySelectorAll('[style]')) el.setAttribute('style', fixCss(el.getAttribute('style'), entry));
+    for (const st of doc.querySelectorAll('style')) st.textContent = fixCss(st.textContent, entry);
+    for (const sc of doc.querySelectorAll('script:not([src])')) {
+      if (sc.type === 'module' || /\bimport\b/.test(sc.textContent)) sc.textContent = fixJs(sc.textContent, entry);
+    }
+    // 오류·기록 모으기, 저장소 대신하기, 페이지 이동 처리
+    const hook = doc.createElement('script');
+    hook.textContent = `(${injected.toString()})();`;
+    const head = doc.head || doc.documentElement.insertBefore(doc.createElement('head'), doc.documentElement.firstChild);
+    head.insertBefore(hook, head.firstChild);
+    if (!doc.querySelector('meta[charset]')) {
+      const meta = doc.createElement('meta');
+      meta.setAttribute('charset', 'utf-8');
+      head.insertBefore(meta, head.firstChild);
+    }
+    return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+  }
+
+  // 미리보기 페이지 안에 먼저 심는 코드
+  function injected() {
+    const send = (m) => { try { parent.postMessage(Object.assign({ kind: 'preview' }, m), '*'); } catch {} };
+    const fmt = (args) => Array.from(args).map((x) => {
+      if (typeof x === 'string') return x;
+      if (x instanceof Error) return x.stack || String(x);
+      try { return JSON.stringify(x); } catch { return String(x); }
+    }).join(' ');
+    for (const level of ['log', 'info', 'warn', 'error', 'debug']) {
+      const orig = console[level].bind(console);
+      console[level] = function () { send({ type: 'console', level, text: fmt(arguments).slice(0, 2000) }); orig.apply(null, arguments); };
+    }
+    addEventListener('error', (e) => {
+      if (e.target && e.target !== window && (e.target.src || e.target.href)) {
+        send({ type: 'console', level: 'error', text: '불러오기 실패: ' + (e.target.src || e.target.href) });
+        return;
+      }
+      send({ type: 'console', level: 'error', text: (e.message || '오류') + (e.lineno ? ` (줄 ${e.lineno}:${e.colno})` : '') + (e.error && e.error.stack ? '\n' + e.error.stack : '') });
+    }, true);
+    addEventListener('unhandledrejection', (e) => send({ type: 'console', level: 'error', text: 'Promise 오류: ' + fmt([e.reason]) }));
+    // 출처 없는 틀에서는 localStorage 가 막혀 있어서 메모리로 대신합니다.
+    const memStore = () => {
+      const m = new Map();
+      return {
+        getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null),
+        setItem: (k, v) => void m.set(String(k), String(v)),
+        removeItem: (k) => void m.delete(String(k)),
+        clear: () => m.clear(),
+        key: (i) => Array.from(m.keys())[i] ?? null,
+        get length() { return m.size; },
+      };
+    };
+    for (const name of ['localStorage', 'sessionStorage']) {
+      let ok = true;
+      try { window[name].getItem('x'); } catch { ok = false; }
+      if (!ok) { try { Object.defineProperty(window, name, { value: memStore(), configurable: true }); } catch {} }
+    }
+    document.addEventListener('click', (e) => {
+      const a = e.target && e.target.closest ? e.target.closest('a[data-kimi-nav]') : null;
+      if (a) { e.preventDefault(); send({ type: 'navigate', path: a.getAttribute('data-kimi-nav') }); }
+    }, true);
+    addEventListener('load', () => send({ type: 'loaded', title: document.title }));
+  }
+
+  window.addEventListener('message', (e) => {
+    if (e.source !== parent) return;
+    const m = e.data || {};
+    if (m.type !== 'render') return;
+    try {
+      const html = build(m.files || {}, m.entry);
+      document.open();
+      document.write(html);
+      document.close();
+    } catch (err) {
+      post({ kind: 'preview', type: 'console', level: 'error', text: '미리보기를 만들지 못했어요: ' + (err && err.message || err) });
+    }
+  });
+  post({ kind: 'preview', type: 'ready' });
+})();
+</script>
+</body>
+</html>

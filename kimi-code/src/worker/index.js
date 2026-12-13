@@ -5,6 +5,7 @@ import { handleBuild } from './github.js';
 import { handleConvs, handleSettings } from './store.js';
 import { err, json } from './util.js';
 import { handleFetch, handleSearch } from './web.js';
+import { FILES } from './static/index.js';
 
 // 시험할 때만 쓰는 경로 앞부분 (이 경로로 들어오면 떼고 처리합니다)
 const PREFIXES = ['/__kimi-test'];
@@ -28,17 +29,31 @@ const APP_CSP = [
 // 화면에서는 sandbox(출처 없음)로만 띄워 로그인 쿠키에 닿지 못하게 합니다.
 const SANDBOX_PAGES = new Set(['/runner.html', '/preview.html']);
 
-function withHeaders(res, path) {
-  const h = new Headers(res.headers);
-  h.set('x-content-type-options', 'nosniff');
-  h.set('referrer-policy', 'no-referrer');
-  if (SANDBOX_PAGES.has(path)) {
-    h.set('content-security-policy', "frame-ancestors 'self'");
-  } else if ((h.get('content-type') || '').includes('text/html')) {
-    h.set('content-security-policy', APP_CSP);
+// 화면 파일은 워커 안에 들어 있습니다 (build.mjs 가 src/worker/static/ 을 만듭니다).
+const encoded = new Map(); // 한 번 바이트로 바꾼 것은 기억해 둡니다
+function serveStatic(request, path) {
+  if (path === '/' || path === '') path = '/index.html';
+  const file = FILES[path];
+  if (!file) return new Response('없는 페이지예요.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  const h = new Headers({
+    'content-type': file.type,
+    etag: file.etag,
+    'cache-control': 'no-cache',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+  });
+  if (SANDBOX_PAGES.has(path)) h.set('content-security-policy', "frame-ancestors 'self'");
+  else if (file.type.startsWith('text/html')) h.set('content-security-policy', APP_CSP);
+  if (path === '/index.html') h.set('x-frame-options', 'DENY');
+  const inm = request.headers.get('if-none-match');
+  if (inm && inm.split(',').some((t) => t.trim().replace(/^W\//, '') === file.etag)) return new Response(null, { status: 304, headers: h });
+  if (request.method === 'HEAD') return new Response(null, { headers: h });
+  let body = encoded.get(path);
+  if (!body) {
+    body = new TextEncoder().encode(file.body);
+    encoded.set(path, body);
   }
-  if (/\.(html|js|css|webmanifest)$/.test(path) || path.endsWith('/')) h.set('cache-control', 'no-cache');
-  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+  return new Response(body, { headers: h });
 }
 
 async function routeApi(request, env, url) {
@@ -87,7 +102,6 @@ export default {
     }
 
     if (request.method !== 'GET' && request.method !== 'HEAD') return err('지원하지 않는 방식이에요.', 405);
-    const res = await env.ASSETS.fetch(new Request(url.toString(), request));
-    return withHeaders(res, url.pathname);
+    return serveStatic(request, url.pathname);
   },
 };
