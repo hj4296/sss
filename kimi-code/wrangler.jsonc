@@ -1,0 +1,23 @@
+{
+  // 나만 쓰는 키미 코딩 작업실
+  "name": "kimi-code",
+  "main": "src/worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "account_id": "82fff8d8024cea04ef12641935364db2",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "ai": { "binding": "AI" },
+  "kv_namespaces": [{ "binding": "KV", "id": "622c13530ea64cf0be80b55d24772ac1" }],
+  "observability": { "enabled": true }
+  // 비밀값(대시보드 또는 wrangler secret put):
+  //   ACCESS_PASSWORD  처음 접속 비밀번호 (설정 화면에서 바꿀 수 있음)
+  //   SESSION_SECRET   로그인 쿠키 서명용 임의 문자열
+  //   MOONSHOT_API_KEY (선택) 문샷 직접 연결 열쇠. 설정 화면에서 넣어도 됨
+}
