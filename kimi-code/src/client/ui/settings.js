@@ -5,12 +5,21 @@ import { loadSettings, setPrefs, state } from '../store.js';
 import { h, icon, modal, toast } from './dom.js';
 
 const ROUTES = [
-  ['auto', '자동 (되는 길을 차례로 시도)'],
+  ['auto', '자동 (열쇠가 있는 길부터 차례로 시도)'],
+  ['nvidia', '엔비디아 무료만'],
   ['moonshot', '문샷 직접 연결만'],
+  ['openrouter', '오픈라우터만'],
   ['workers', '클라우드플레어 직접 실행만'],
   ['unified', '클라우드플레어 통합 결제만'],
 ];
 
+const ROUTE_LABEL = {
+  moonshot: '문샷 직접',
+  nvidia: '엔비디아 무료',
+  openrouter: '오픈라우터',
+  workers: '클라우드플레어 직접',
+  unified: '클라우드플레어 통합 결제',
+};
 export function openSettings({ onLogout, initialTab = 'kimi' } = {}) {
   const s = state.settings || {};
   const p = state.prefs;
@@ -21,64 +30,134 @@ export function openSettings({ onLogout, initialTab = 'kimi' } = {}) {
 
   // ── 키미 연결 ──
   const statusBox = h('div.status-box');
-  const keyInput = h('input.input', { type: 'password', placeholder: s.moonshot?.configured ? `저장됨: ${s.moonshot.masked}` : 'sk-…', autocomplete: 'off' });
-  const baseInput = h('input.input', { value: s.moonshot?.base || 'https://api.moonshot.ai/v1' });
-  const modelInput = h('input.input', { value: s.moonshot?.model || '', placeholder: 'kimi-k3.1-pro (비우면 기본값)' });
   const routeSel = h('select.select', ROUTES.map(([v, l]) => h('option', { value: v, selected: (s.route_pref || 'auto') === v }, l)));
 
   const testStatus = async () => {
-    statusBox.replaceChildren(h('div.muted', h('span.spinner'), ' 세 가지 연결을 시험하는 중…'));
+    statusBox.replaceChildren(h('div.muted', h('span.spinner'), ' 연결을 하나씩 시험하는 중… (1분쯤 걸릴 수 있어요)'));
     try {
       const { results } = await api('status', { method: 'POST' });
-      const label = { moonshot: '문샷 직접', workers: '클라우드플레어 직접', unified: '클라우드플레어 통합 결제' };
       statusBox.replaceChildren(
-        ...results.map((r) => h('div.status-row.' + (r.ok ? 'ok' : 'bad'), h('b', (r.ok ? '✅ ' : '❌ ') + label[r.provider]), h('span', String(r.message || '').replace(/^클라우드플레어 (직접 실행|통합 결제):\s*/, '')))),
+        ...results.map((r) =>
+          h('div.status-row.' + (r.ok ? 'ok' : r.missing ? 'none' : 'bad'), h('b', (r.ok ? '✅ ' : r.missing ? '⚪ ' : '❌ ') + (ROUTE_LABEL[r.provider] || r.provider)), h('span', String(r.message || ''))),
+        ),
       );
     } catch (e) {
       statusBox.replaceChildren(h('div.error-text', e.message));
     }
   };
 
-  const saveKimi = async (clear = false) => {
-    const body = { moonshot_base: baseInput.value.trim(), moonshot_model: modelInput.value.trim(), route_pref: routeSel.value };
-    if (clear) body.moonshot_key = null;
-    else if (keyInput.value.trim()) body.moonshot_key = keyInput.value.trim();
-    try {
-      await api('settings', { method: 'PUT', body });
-      await loadSettings();
-      keyInput.value = '';
-      keyInput.placeholder = state.settings.moonshot.configured ? `저장됨: ${state.settings.moonshot.masked}` : 'sk-…';
-      toast(clear ? '열쇠를 지웠어요.' : '저장했어요.', 'ok');
-    } catch (e) {
-      toast(e.message, 'error');
-    }
+  // 연결할 곳 하나 (열쇠·모델 이름 칸과 저장 단추)
+  const providerCard = ({ id, title, badge, intro, steps, keyHolder, modelHolder, extra = [] }) => {
+    const cur = s[id] || {};
+    const keyInput = h('input.input', { type: 'password', placeholder: cur.configured ? `저장됨: ${cur.masked}` : keyHolder, autocomplete: 'off', spellcheck: false });
+    const modelInput = h('input.input', { value: cur.model || '', placeholder: modelHolder, spellcheck: false });
+    const state0 = h('span.prov-state' + (cur.configured ? '.on' : ''), cur.configured ? '열쇠 있음' : '열쇠 없음');
+    const clearBtn = h('button.btn.danger', { type: 'button', hidden: !cur.configured, onclick: () => save(true) }, '열쇠 지우기');
+    const save = async (clear = false) => {
+      const body = { [`${id}_model`]: modelInput.value.trim(), route_pref: routeSel.value };
+      for (const x of extra) body[x.key] = x.input.value.trim();
+      if (clear) body[`${id}_key`] = null;
+      else if (keyInput.value.trim()) body[`${id}_key`] = keyInput.value.trim();
+      try {
+        await api('settings', { method: 'PUT', body });
+        await loadSettings();
+        const now = state.settings[id] || {};
+        keyInput.value = '';
+        keyInput.placeholder = now.configured ? `저장됨: ${now.masked}` : keyHolder;
+        state0.textContent = now.configured ? '열쇠 있음' : '열쇠 없음';
+        state0.classList.toggle('on', !!now.configured);
+        clearBtn.hidden = !now.configured;
+        toast(clear ? '열쇠를 지웠어요.' : '저장했어요. "연결 시험"으로 확인해 보세요.', 'ok');
+      } catch (e) {
+        toast(e.message, 'error');
+      }
+    };
+    return h(
+      'details.prov-card',
+      { open: id === 'nvidia' && !cur.configured && !s.moonshot?.configured && !s.openrouter?.configured },
+      h('summary', h('b', title), badge ? h('span.prov-badge', badge) : null, state0),
+      h('p.help', intro),
+      h('ol.prov-steps', steps.map((x) => h('li', x))),
+      field('API 열쇠', keyInput, '열쇠는 서버에만 저장되고 화면으로 다시 나오지 않아요.'),
+      field('모델 이름 바꾸기', modelInput, '보통은 비워 두세요.'),
+      ...extra.map((x) => field(x.label, x.input, x.help)),
+      row(h('button.btn.primary', { type: 'button', onclick: () => save(false) }, '저장'), clearBtn),
+    );
   };
+
+  const moonshotBase = h('input.input', { value: s.moonshot?.base || 'https://api.moonshot.ai/v1', spellcheck: false });
 
   const kimi = section(
     'kimi',
     '키미 K3.1 프로 연결',
-    h(
-      'p.help',
-      '키미는 세 가지 길로 쓸 수 있어요. "자동"이면 되는 길을 차례로 찾아요. 지금 계정 상태는 아래 "연결 시험"으로 확인하세요.',
-    ),
-    row(h('button.btn', { type: 'button', onclick: testStatus }, icon('refresh', 15), '연결 시험'), h('span.muted.sm', '아주 짧게 불러 봐요 (거의 무료)')),
+    h('p.help', '아래 중 하나에 열쇠를 넣으면 키미를 쓸 수 있어요. 돈 없이 쓰려면 엔비디아 무료가 가장 쉬워요. 여러 개를 넣으면 "자동"이 되는 길을 차례로 써요.'),
+    row(h('button.btn', { type: 'button', onclick: testStatus }, icon('refresh', 15), '연결 시험'), h('span.muted.sm', '아주 짧게 불러 봐요')),
     statusBox,
+    providerCard({
+      id: 'nvidia',
+      title: '엔비디아',
+      badge: '무료',
+      intro: '엔비디아가 키미 K3.1 프로를 무료로 열어 둔 곳이에요. 분당 약 40번까지 부를 수 있어서 혼자 쓰기엔 넉넉해요. 시험·개발용이라 가끔 느리거나 붐빌 수 있어요.',
+      steps: [
+        h('span', h('b', 'build.nvidia.com'), ' 에 들어가 가입하거나 로그인해요 (휴대폰 인증이 필요할 수 있어요).'),
+        h('span', '위쪽 검색에서 ', h('b', 'kimi-k3.1-pro'), ' 를 찾아 모델 페이지를 열어요.'),
+        h('span', h('b', 'Get API Key'), ' (또는 오른쪽 코드 옆 열쇠 만들기) 를 눌러 ', h('code', 'nvapi-'), ' 로 시작하는 열쇠를 복사해요.'),
+        '아래 칸에 붙여 넣고 저장한 뒤, 위의 "연결 시험"을 눌러요.',
+      ],
+      keyHolder: 'nvapi-…',
+      modelHolder: 'moonshotai/kimi-k3.1-pro (비우면 기본값)',
+    }),
+    providerCard({
+      id: 'moonshot',
+      title: '문샷 (키미 공식)',
+      badge: '유료 · 가장 빠름',
+      intro: '키미를 만든 곳의 공식 연결이에요. 가장 빠르고 안정적이에요. 100만 토큰당 입력 2달러, 출력 10달러예요.',
+      steps: [
+        h('span', h('b', 'platform.kimi.ai'), ' 에 가입해요.'),
+        '결제(Billing)에서 충전해요 (최소 1달러).',
+        h('span', 'API 열쇠(API Keys)에서 새 열쇠를 만들어 ', h('code', 'sk-'), ' 로 시작하는 값을 복사해요.'),
+        '아래 칸에 붙여 넣고 저장해요.',
+      ],
+      keyHolder: 'sk-…',
+      modelHolder: 'kimi-k3.1-pro (비우면 기본값)',
+      extra: [{ key: 'moonshot_base', label: '연결 주소', input: moonshotBase, help: '국제판 기본값. 중국판이면 https://api.moonshot.cn/v1' }],
+    }),
+    providerCard({
+      id: 'openrouter',
+      title: '오픈라우터',
+      badge: '유료',
+      intro: '여러 모델을 한 열쇠로 쓰는 곳이에요. 이미 오픈라우터 잔액이 있으면 편해요.',
+      steps: [h('span', h('b', 'openrouter.ai'), ' 에 가입하고 충전해요.'), h('span', '열쇠(Keys)에서 ', h('code', 'sk-or-'), ' 로 시작하는 열쇠를 만들어요.'), '아래 칸에 붙여 넣고 저장해요.'],
+      keyHolder: 'sk-or-…',
+      modelHolder: 'moonshotai/kimi-k3.1-pro (비우면 기본값)',
+    }),
     h(
       'details.guide',
-      h('summary', '키미를 쓰려면 어떻게 하나요?'),
+      h('summary', '클라우드플레어로 쓰기 (열쇠 없이)'),
       h(
         'ol',
-        h('li', h('b', '문샷 열쇠 (가장 확실)'), ' — platform.moonshot.ai 가입 → 충전 → API 열쇠 만들기 → 아래 칸에 붙여 넣고 저장. 열쇠는 서버에만 저장되고 화면으로 다시 나오지 않아요.'),
-        h('li', h('b', '클라우드플레어 통합 결제'), ' — 클라우드플레어 대시보드 → 인공지능(AI) → 인공지능 관문(AI Gateway) → 크레딧(Credits)에서 충전. 충전만 하면 코드 수정 없이 바로 돼요.'),
-        h('li', h('b', '클라우드플레어 직접 실행'), ' — 계정에 사용 권한이 열려야 해요 (워커 유료 요금제 등). 열리면 자동으로 써요.'),
+        h('li', h('b', '통합 결제'), ' — 클라우드플레어 대시보드 → 인공지능(AI) → 인공지능 관문(AI Gateway) → 크레딧(Credits)에서 충전하면 코드 수정 없이 바로 돼요.'),
+        h('li', h('b', '직접 실행'), ' — 계정에 사용 권한이 열리면 자동으로 써요. 지금 계정에는 키미가 아직 없어요.'),
       ),
     ),
-    field('문샷 API 열쇠', keyInput),
-    h('div.grid2', field('연결 주소', baseInput, '국제판 기본값. 중국판이면 https://api.moonshot.cn/v1'), field('모델 이름 바꾸기', modelInput)),
-    field('연결 방식', routeSel),
+    field('연결 방식', routeSel, '보통은 "자동"으로 두세요.'),
     row(
-      h('button.btn.primary', { type: 'button', onclick: () => saveKimi(false) }, '저장'),
-      s.moonshot?.configured ? h('button.btn.danger', { type: 'button', onclick: () => saveKimi(true) }, '열쇠 지우기') : null,
+      h(
+        'button.btn',
+        {
+          type: 'button',
+          onclick: async () => {
+            try {
+              await api('settings', { method: 'PUT', body: { route_pref: routeSel.value } });
+              await loadSettings();
+              toast('연결 방식을 저장했어요.', 'ok');
+            } catch (e) {
+              toast(e.message, 'error');
+            }
+          },
+        },
+        '연결 방식 저장',
+      ),
     ),
   );
 

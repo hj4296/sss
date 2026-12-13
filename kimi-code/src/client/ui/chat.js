@@ -1,7 +1,7 @@
 // 대화 화면: 메시지 그리기, 실시간 갱신
 import { estimateCost, findModel } from '../models.js';
 import { esc, highlight, renderMarkdown } from '../markdown.js';
-import { partialJsonString } from '../sse.js';
+import { partialJsonString } from '../../shared/sse.js';
 import { state, uid } from '../store.js';
 import { copyText, fmtDuration, fmtTokens, h, icon } from './dom.js';
 
@@ -20,7 +20,7 @@ const TOOL_META = {
   build_project: { icon: 'tool', label: '빌드', key: 'command' },
 };
 
-const PROVIDER_LABEL = { moonshot: '문샷 직접', workers: '클라우드플레어', unified: '통합 결제' };
+const PROVIDER_LABEL = { moonshot: '문샷 직접', nvidia: '엔비디아 무료', openrouter: '오픈라우터', workers: '클라우드플레어', unified: '통합 결제' };
 
 export class ChatView {
   /**
@@ -254,7 +254,8 @@ export class ChatView {
           h('p', '키미 K3.1 프로를 쓰려면 아래 중 하나가 필요해요:'),
           h(
             'ol',
-            h('li', h('b', '문샷 열쇠'), ' — platform.moonshot.ai 에서 가입·충전 후 열쇠를 만들어 설정에 넣기 (가장 확실)'),
+            h('li', h('b', '엔비디아 무료 열쇠'), ' — build.nvidia.com 가입 → 키미 K3.1 프로 페이지 → 열쇠 만들기 → 설정에 넣기 (무료)'),
+            h('li', h('b', '문샷 열쇠'), ' — platform.kimi.ai 에서 가입·충전 후 열쇠를 만들어 설정에 넣기 (유료, 가장 빠름)'),
             h('li', h('b', '클라우드플레어 통합 결제 충전'), ' — 대시보드 → 인공지능 → 인공지능 관문 → 크레딧 충전 (코드 수정 없이 바로 됨)'),
           ),
         ),
@@ -433,7 +434,8 @@ export class ChatView {
         { prompt_tokens: 0, completion_tokens: 0, ms: 0 },
       );
       const model = findModel(m.meta?.model);
-      const cost = estimateCost(model, usage);
+      const usd = turn.reduce((n, x) => n + (estimateCost(findModel(x.meta?.model), x.meta?.usage, x.meta?.provider)?.usd || 0), 0);
+      const cost = usd > 0 ? { usd, krw: Math.round(usd * 1450) } : null;
       const bits = [model.name + (m.meta?.provider && model.kimi ? ` · ${PROVIDER_LABEL[m.meta.provider] || m.meta.provider}` : '')];
       if (usage.prompt_tokens || usage.completion_tokens) bits.push(`입력 ${fmtTokens(usage.prompt_tokens)} · 출력 ${fmtTokens(usage.completion_tokens)}`);
       if (cost) bits.push(`약 ${cost.krw.toLocaleString()}원`);

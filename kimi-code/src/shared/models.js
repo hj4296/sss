@@ -105,8 +105,9 @@ export function findModel(id) {
 }
 
 /** 대략 값 (원). 환율은 대충 1달러 = 1450원으로 셈합니다. */
-export function estimateCost(model, usage) {
-  if (!usage || !model?.price) return null;
+export function estimateCost(model, usage, provider) {
+  // 엔비디아 무료 연결과 클라우드플레어 무료 모델은 돈이 들지 않아요.
+  if (!usage || !model?.price || provider === 'nvidia') return null;
   const usd = (usage.prompt_tokens * model.price.in + usage.completion_tokens * model.price.out) / 1_000_000;
   return { usd, krw: Math.round(usd * 1450) };
 }

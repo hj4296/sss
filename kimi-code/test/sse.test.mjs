@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { ChatAccumulator, partialJsonString, parseToolArgs, ThinkSplitter } from '../src/client/sse.js';
+import { ChatAccumulator, partialJsonString, parseToolArgs, ThinkSplitter } from '../src/shared/sse.js';
 
 function feed(text, sizes = [7, 31, 113, 4096]) {
   const acc = new ChatAccumulator();

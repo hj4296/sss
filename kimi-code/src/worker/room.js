@@ -618,7 +618,7 @@ export class ConvRoom extends DurableObject {
       const u = this.meta.usage || (this.meta.usage = { prompt: 0, completion: 0, usd: 0 });
       u.prompt += res.usage.prompt_tokens || 0;
       u.completion += res.usage.completion_tokens || 0;
-      const cost = estimateCost(model, res.usage);
+      const cost = estimateCost(model, res.usage, res.provider);
       if (cost) u.usd += cost.usd;
     }
     if (!msg.tool_calls) {
