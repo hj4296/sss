@@ -9,6 +9,14 @@
   // 화면 파일은 build.mjs 가 워커 안에 넣습니다 (src/worker/static/)
   "ai": { "binding": "AI" },
   "kv_namespaces": [{ "binding": "KV", "id": "622c13530ea64cf0be80b55d24772ac1" }],
+  // 서버 작업실: 대화마다 하나 (ConvRoom), 대화 목록 하나 (IndexRoom)
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "ConvRoom" },
+      { "name": "INDEX", "class_name": "IndexRoom" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConvRoom", "IndexRoom"] }],
   "observability": { "enabled": true }
   // 비밀값(대시보드 또는 wrangler secret put):
   //   ACCESS_PASSWORD  처음 접속 비밀번호 (설정 화면에서 바꿀 수 있음)

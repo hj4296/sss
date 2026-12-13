@@ -1,15 +1,15 @@
-// 모델 연결
+// 모델 연결 (서버 작업실이 부릅니다)
 //
 // 키미 K3.1 프로는 세 가지 길이 있습니다. 설정이 "자동"이면 차례로 써 보고 되는 길을 씁니다.
 //   1) moonshot : 문샷(키미) 공식 연결. 설정에 열쇠를 넣으면 씁니다.
 //   2) workers  : 클라우드플레어가 직접 돌리는 @cf/moonshotai/kimi-k3.1-pro (계정에 권한이 있어야 함)
 //   3) unified  : 클라우드플레어 인공지능 관문 통합 결제 moonshotai/kimi-k3.1-pro (충전 금액이 있어야 함)
 //
-// 무료 요금제의 CPU 시간(요청당 10ms)을 아끼려고 응답 스트림은 손대지 않고 그대로 넘깁니다.
-// 형식 맞추기는 브라우저가 합니다.
+// 무료 요금제의 계산 시간 제한 때문에 응답은 흘려 받지 않고 한 번에 받습니다.
 
+import { splitThink } from '../shared/args.js';
 import { DEFAULT_MOONSHOT_BASE, getSecrets } from './store.js';
-import { err, json } from './util.js';
+import { json } from './util.js';
 
 const KIMI_ROUTES = {
   'kimi-k3.1-pro': [
@@ -70,7 +70,7 @@ export function explain(provider, message) {
 }
 
 // 다음 길로 넘어가도 되는 오류 (권한·요금·모델 없음)
-function isRouteError(provider, message) {
+export function isRouteError(provider, message) {
   return /5018|5035|2021|5007|5028|not allowed|Free plan|credits|No such model|deprecated|401|402|403|404|invalid_authentication|insufficient|balance/i.test(
     String(message || ''),
   );
@@ -93,93 +93,104 @@ function cleanMessages(messages, keepReasoning) {
   });
 }
 
-function streamResponse(body, route, extra = {}) {
-  return new Response(body, {
-    headers: {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-accel-buffering': 'no',
-      'x-kimi-provider': route.p,
-      'x-kimi-model': route.id,
-      ...extra,
-    },
-  });
+const MODEL_TIMEOUT = 14 * 60 * 1000; // 서버 작업실 한 단계는 15분 안에 끝나야 해요
+
+function randomId(prefix) {
+  return prefix + crypto.getRandomValues(new Uint32Array(2)).reduce((s, n) => s + n.toString(36), '');
 }
 
-async function callMoonshot(env, secrets, route, req, signal) {
+/** 응답을 { content, reasoning, tool_calls, finish, usage } 로 맞춥니다. */
+export function parseCompletion(r) {
+  if (typeof r === 'string') {
+    try {
+      r = JSON.parse(r);
+    } catch {
+      r = { response: r };
+    }
+  }
+  r = r || {};
+  let content = '';
+  let reasoning = '';
+  let calls = [];
+  let finish = '';
+  const choice = r.choices?.[0];
+  if (choice) {
+    const m = choice.message || {};
+    content = typeof m.content === 'string' ? m.content : Array.isArray(m.content) ? m.content.map((p) => p?.text || '').join('') : '';
+    reasoning = m.reasoning_content || m.reasoning || '';
+    calls = m.tool_calls || [];
+    finish = choice.finish_reason || '';
+  } else {
+    content = typeof r.response === 'string' ? r.response : r.response != null ? JSON.stringify(r.response) : '';
+    calls = r.tool_calls || [];
+    finish = calls.length ? 'tool_calls' : 'stop';
+  }
+  const t = splitThink(content);
+  if (t.reasoning) {
+    content = t.content;
+    reasoning = reasoning ? reasoning + '\n' + t.reasoning : t.reasoning;
+  }
+  const tool_calls = calls
+    .map((tc) => {
+      const name = tc?.function?.name || tc?.name || '';
+      let args = tc?.function?.arguments ?? tc?.arguments ?? '{}';
+      if (typeof args !== 'string') args = JSON.stringify(args);
+      return { id: tc?.id || randomId('call_'), type: 'function', function: { name, arguments: args } };
+    })
+    .filter((tc) => tc.function.name);
+  return { content: content || '', reasoning: String(reasoning || ''), tool_calls, finish, usage: r.usage || null };
+}
+
+async function moonshotOnce(secrets, route, req, signal) {
   const base = (secrets.moonshot_base || DEFAULT_MOONSHOT_BASE).replace(/\/+$/, '');
   const model = secrets.moonshot_model && route.id === 'kimi-k3.1-pro' ? secrets.moonshot_model : route.id;
-  const body = {
-    model,
-    messages: cleanMessages(req.messages, true),
-    stream: true,
-    stream_options: { include_usage: true },
-    max_tokens: req.max_tokens,
-  };
+  const body = { model, messages: cleanMessages(req.messages, true), stream: false, max_tokens: req.max_tokens };
   if (req.tools?.length) body.tools = req.tools;
   if (req.reasoning) body.reasoning_effort = kimiEffort(req.reasoning);
-  const res = await fetch(base + '/chat/completions', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${secrets.moonshot_key}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-    signal,
-  });
+  const call = () =>
+    fetch(base + '/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${secrets.moonshot_key}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+  let res = await call();
+  let text = await res.text().catch(() => '');
+  // 생각 정도 값을 모르는 경우 한 번만 빼고 다시 해 봅니다.
+  if (res.status === 400 && /reasoning_effort/i.test(text) && body.reasoning_effort) {
+    delete body.reasoning_effort;
+    res = await call();
+    text = await res.text().catch(() => '');
+  }
   if (!res.ok) {
-    let text = await res.text().catch(() => '');
-    // 생각 정도 값을 모르는 경우 한 번만 빼고 다시 해 봅니다.
-    if (res.status === 400 && /reasoning_effort/i.test(text) && body.reasoning_effort) {
-      delete body.reasoning_effort;
-      const again = await fetch(base + '/chat/completions', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${secrets.moonshot_key}`, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal,
-      });
-      if (again.ok) return { ...route, id: model, body: again.body };
-      text = await again.text().catch(() => '');
-    }
     const e = new Error(`${res.status} ${text.slice(0, 400)}`);
     e.status = res.status;
     throw e;
   }
-  return { ...route, id: model, body: res.body };
+  return { id: model, data: text };
 }
 
-async function callWorkersAI(env, route, req, isKimi) {
-  const input = {
-    messages: cleanMessages(req.messages, isKimi),
-    stream: true,
-    max_tokens: req.max_tokens,
-  };
+async function workersOnce(env, route, req, isKimi, signal) {
+  const input = { messages: cleanMessages(req.messages, isKimi), max_tokens: req.max_tokens };
   if (req.tools?.length) input.tools = req.tools;
   if (isKimi) {
     if (req.reasoning) input.reasoning_effort = kimiEffort(req.reasoning);
   } else {
     const r = WORKERS_REASONING[route.id];
     if (r && req.reasoning === 'off') Object.assign(input, r.off);
-    else if (r?.effort && req.reasoning && req.reasoning !== 'off')
-      input.reasoning_effort = req.reasoning === 'max' ? 'high' : req.reasoning;
+    else if (r?.effort && req.reasoning && req.reasoning !== 'off') input.reasoning_effort = req.reasoning === 'max' ? 'high' : req.reasoning;
   }
-  const body = await env.AI.run(route.id, input);
-  if (!body || typeof body.getReader !== 'function') {
-    // 스트림이 아니면 한 줄짜리 스트림으로 만들어 넘깁니다.
-    const text = `data: ${JSON.stringify(body)}\n\ndata: [DONE]\n\n`;
-    return { ...route, body: new Response(text).body };
-  }
-  return { ...route, body };
+  // 워커스 인공지능은 멈춤 신호를 받지 않아서, 멈추면 기다리지 않고 바로 끝냅니다.
+  const stopped = new Promise((_, reject) => {
+    if (signal?.aborted) reject(new Error('멈췄어요.'));
+    signal?.addEventListener('abort', () => reject(new Error('멈췄어요.')), { once: true });
+  });
+  const data = await Promise.race([env.AI.run(route.id, input), stopped]);
+  return { id: route.id, data };
 }
 
-export async function handleChat(request, env) {
-  let req;
-  try {
-    req = await request.json();
-  } catch {
-    return err('잘못된 요청이에요.');
-  }
-  if (!Array.isArray(req.messages) || !req.messages.length) return err('보낼 메시지가 없어요.');
-  const model = String(req.model || 'kimi-k3.1-pro');
-  req.max_tokens = Math.min(Math.max(Number(req.max_tokens) || 16384, 256), 131072);
-
+/** 쓸 길을 고릅니다. */
+async function pickRoutes(env, model) {
   const secrets = await getSecrets(env);
   const isKimi = model in KIMI_ROUTES;
   let routes;
@@ -189,11 +200,11 @@ export async function handleChat(request, env) {
     if (pref !== 'auto') {
       const only = routes.filter((r) => r.p === pref);
       if (!only.length) {
-        return err(
+        const e = new Error(
           pref === 'moonshot' ? '문샷 연결을 고르셨는데 열쇠가 없어요. 설정에서 열쇠를 넣어 주세요.' : '고른 연결 방식으로는 이 모델을 쓸 수 없어요.',
-          400,
-          { code: 'no_route' },
         );
+        e.data = { code: 'kimi_unavailable', problems: [] };
+        throw e;
       }
       routes = only;
     } else {
@@ -203,49 +214,64 @@ export async function handleChat(request, env) {
   } else if (/^@cf\/[\w.-]+\/[\w.:-]+$/.test(model)) {
     routes = [{ p: 'workers', id: model }];
   } else {
-    return err('알 수 없는 모델이에요: ' + model);
+    const e = new Error('알 수 없는 모델이에요: ' + model);
+    e.data = { code: 'model_error', problems: [] };
+    throw e;
   }
+  return { routes, isKimi, secrets };
+}
 
+/**
+ * 모델을 한 번 부릅니다 (한 번에 받기).
+ * @returns {{content, reasoning, tool_calls, finish, usage, provider, providerModel}}
+ * 실패하면 e.data = { code, problems } 가 붙은 오류를 던집니다.
+ */
+export async function callModel(env, req, signal) {
+  const model = String(req.model || 'kimi-k3.1-pro');
+  req = { ...req, max_tokens: Math.min(Math.max(Number(req.max_tokens) || 16384, 256), 131072) };
+  const { routes, isKimi, secrets } = await pickRoutes(env, model);
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), MODEL_TIMEOUT);
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
   const problems = [];
-  for (const route of routes) {
-    try {
-      const out =
-        route.p === 'moonshot'
-          ? await callMoonshot(env, secrets, route, req, request.signal)
-          : await callWorkersAI(env, route, req, isKimi);
-      failed.delete(`${route.p}:${route.id}`);
-      return streamResponse(out.body, out, { 'x-kimi-tried': String(problems.length) });
-    } catch (e) {
-      const message = String(e?.message || e);
-      problems.push({ provider: route.p, model: route.id, message: explain(route.p, message), raw: message.slice(0, 300) });
-      if (isRouteError(route.p, message)) {
-        markFailed(route, message);
-        continue;
+  try {
+    for (const route of routes) {
+      try {
+        const out = route.p === 'moonshot' ? await moonshotOnce(secrets, route, req, ctrl.signal) : await workersOnce(env, route, req, isKimi, ctrl.signal);
+        failed.delete(`${route.p}:${route.id}`);
+        return { ...parseCompletion(out.data), provider: route.p, providerModel: out.id };
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        if (ctrl.signal.aborted) {
+          const t = new Error('모델이 14분 안에 답하지 않았어요. 일을 더 잘게 나눠 부탁하거나 다시 시도해 주세요.');
+          t.data = { code: 'timeout', problems };
+          throw t;
+        }
+        const message = String(e?.message || e);
+        problems.push({ provider: route.p, model: route.id, message: explain(route.p, message), raw: message.slice(0, 300) });
+        if (isRouteError(route.p, message)) {
+          markFailed(route, message);
+          continue;
+        }
+        break; // 길 문제가 아닌 오류(대화가 너무 김 등)는 바로 알려 줍니다.
       }
-      // 길 문제가 아닌 오류(대화가 너무 김 등)는 바로 알려 줍니다.
-      break;
     }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
   }
-  return json(
-    {
-      error: problems.length ? problems[problems.length - 1].message : '연결할 수 있는 길이 없어요.',
-      code: isKimi ? 'kimi_unavailable' : 'model_error',
-      problems,
-    },
-    502,
-  );
+  const e = new Error(problems.length ? problems[problems.length - 1].message : '연결할 수 있는 길이 없어요.');
+  e.data = { code: isKimi ? 'kimi_unavailable' : 'model_error', problems };
+  throw e;
 }
 
 /** 대화 제목 짓기 (무료 작은 모델) */
-export async function handleTitle(request, env) {
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return err('잘못된 요청이에요.');
-  }
-  const text = String(body?.text || '').slice(0, 1500);
-  if (!text) return json({ title: '' });
+export async function makeTitle(env, text) {
+  const fallback = String(text || '새 대화').replace(/\s+/g, ' ').trim().slice(0, 30) || '새 대화';
+  text = String(text || '').slice(0, 1500);
+  if (!text) return fallback;
   try {
     const r = await env.AI.run('@cf/openai/gpt-oss-20b', {
       messages: [
@@ -259,11 +285,10 @@ export async function handleTitle(request, env) {
       max_tokens: 400,
       reasoning_effort: 'low',
     });
-    let title = r?.choices?.[0]?.message?.content ?? r?.response ?? '';
-    title = String(title).replace(/^["'「『\s]+|["'」』\s]+$/g, '').split('\n')[0].slice(0, 40);
-    return json({ title });
+    const title = parseCompletion(r).content.replace(/^["'「『\s]+|["'」』\s]+$/g, '').split('\n')[0].slice(0, 40);
+    return title || fallback;
   } catch {
-    return json({ title: '' });
+    return fallback;
   }
 }
 
@@ -278,11 +303,8 @@ export async function handleStatus(request, env) {
     }
     const req = { messages: [{ role: 'user', content: 'Say OK' }], max_tokens: 64, reasoning: 'off' };
     try {
-      const out = route.p === 'moonshot' ? await callMoonshot(env, secrets, route, req) : await callWorkersAI(env, route, req, true);
-      // 스트림을 끝까지 읽지 않고 닫습니다.
-      try {
-        await out.body.cancel();
-      } catch {}
+      if (route.p === 'moonshot') await moonshotOnce(secrets, route, req);
+      else await workersOnce(env, route, req, true);
       failed.delete(`${route.p}:${route.id}`);
       results.push({ provider: route.p, ok: true, message: '연결돼요.' });
     } catch (e) {

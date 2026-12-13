@@ -1,4 +1,5 @@
-// 화면 상태와 저장
+// 화면 상태
+// 대화 내용은 서버 작업실에 있고, 여기 있는 것은 화면에 보이는 사본입니다 (sync.js 가 맞춰 줍니다).
 import { api } from './api.js';
 import { normalizePath } from './workspace.js';
 
@@ -15,11 +16,10 @@ export const DEFAULT_PREFS = {
 };
 
 export const state = {
-  convs: [],
-  conv: null,
+  convs: [], // 왼쪽 목록 { id, title, updated, pinned, running }
+  conv: null, // 지금 열린 대화 { id, title, ..., messages, files, run }
   settings: null,
   prefs: { ...DEFAULT_PREFS, ...safeJson(localStorage.getItem('kc_prefs')) },
-  running: null, // { convId, controller }
   saveError: '',
 };
 
@@ -52,6 +52,10 @@ export function uid() {
   return Date.now().toString(36) + '-' + crypto.getRandomValues(new Uint32Array(2)).reduce((s, n) => s + n.toString(36), '');
 }
 
+export function isRunning(conv) {
+  return !!conv?.run;
+}
+
 // ── 설정 ──
 export async function loadSettings() {
   state.settings = await api('settings');
@@ -73,12 +77,14 @@ export function setPrefs(patch) {
 // ── 대화 목록 ──
 export async function loadConvList() {
   const { items } = await api('convs');
-  state.convs = items;
+  // 이 화면이 막 보낸 대화가 목록에 아직 없으면 남겨 둡니다.
+  const local = state.convs.filter((c) => c.local && !items.some((x) => x.id === c.id));
+  state.convs = [...local, ...items].sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated));
   emit('convs', state.convs);
 }
 
-export function newConv() {
-  const conv = {
+export function blankConv() {
+  return {
     id: uid(),
     title: '새 대화',
     created: Date.now(),
@@ -88,134 +94,121 @@ export function newConv() {
     messages: [],
     files: {},
     usage: { prompt: 0, completion: 0, usd: 0 },
+    run: null,
     unsaved: true,
   };
-  state.conv = conv;
-  emit('conv', conv);
-  emit('files', conv);
-  return conv;
 }
 
-export async function openConv(id) {
-  if (state.conv?.id === id) return state.conv;
-  const local = memoryCache.get(id);
-  const conv = local || (await api('convs/' + id));
-  conv.files ||= {};
-  conv.messages ||= [];
-  conv.usage ||= { prompt: 0, completion: 0, usd: 0 };
-  memoryCache.set(id, conv);
-  state.conv = conv;
-  emit('conv', conv);
-  emit('files', conv);
-  return conv;
-}
-
-const memoryCache = new Map(); // 연 대화는 기억해 둡니다 (실행 중인 대화를 다시 열 때 그대로)
-
-function listItem(conv) {
-  return { id: conv.id, title: conv.title, updated: conv.updated, pinned: !!conv.pinned };
-}
-
-function upsertList(conv) {
+export function upsertList(conv) {
+  if (conv.unsaved && !conv.messages.length) return;
+  const item = { id: conv.id, title: conv.title || '새 대화', updated: conv.updated || Date.now(), pinned: !!conv.pinned, running: !!conv.run };
   const i = state.convs.findIndex((c) => c.id === conv.id);
-  const item = listItem(conv);
   if (i >= 0) state.convs[i] = { ...state.convs[i], ...item };
-  else state.convs.unshift(item);
+  else state.convs.unshift({ ...item, local: true });
   state.convs.sort((a, b) => (b.pinned - a.pinned) || (b.updated - a.updated));
   emit('convs', state.convs);
 }
 
-// ── 저장 (모아서 한 번에) ──
-const saveTimers = new Map();
-const saving = new Map();
-
-export function touch(conv) {
-  conv.updated = Date.now();
-  memoryCache.set(conv.id, conv);
+export function removeFromList(id) {
+  state.convs = state.convs.filter((c) => c.id !== id);
+  emit('convs', state.convs);
 }
 
-export function scheduleSave(conv, delay = 4000) {
-  touch(conv);
-  upsertList(conv);
-  clearTimeout(saveTimers.get(conv.id));
-  saveTimers.set(conv.id, setTimeout(() => saveNow(conv), delay));
+// ── 파일: 화면에서 바꾼 것은 모아서 서버로 보냅니다 ──
+const pending = new Map(); // conv.id → { changed: Set, deleted: Set, inflight: Set, timer }
+
+function pendOf(conv) {
+  let p = pending.get(conv.id);
+  if (!p) pending.set(conv.id, (p = { changed: new Set(), deleted: new Set(), inflight: new Set(), timer: null }));
+  return p;
+}
+
+/** 화면에서 바꿨지만 아직 서버에 닿지 않은 경로인지 */
+export function isLocalPending(conv, path) {
+  const p = pending.get(conv.id);
+  return !!p && (p.changed.has(path) || p.deleted.has(path) || p.inflight.has(path));
+}
+
+export function markFiles(conv, changed = [], deleted = []) {
+  const p = pendOf(conv);
+  for (const x of changed) {
+    p.changed.add(x);
+    p.deleted.delete(x);
+  }
+  for (const x of deleted) {
+    p.deleted.add(x);
+    p.changed.delete(x);
+  }
+}
+
+/** 보낼 파일 변경을 꺼냅니다 (없으면 null). */
+export function takePending(conv) {
+  const p = pending.get(conv.id);
+  if (!p || (!p.changed.size && !p.deleted.size)) return null;
+  const body = { changed: {}, deleted: [...p.deleted] };
+  for (const path of p.changed) if (conv.files[path]) body.changed[path] = conv.files[path];
+  for (const path of [...p.changed, ...p.deleted]) p.inflight.add(path);
+  p.changed.clear();
+  p.deleted.clear();
+  return body;
+}
+
+export function donePending(conv, body, ok) {
+  const p = pending.get(conv.id);
+  if (!p || !body) return;
+  for (const path of [...Object.keys(body.changed), ...body.deleted]) p.inflight.delete(path);
+  if (!ok) markFiles(conv, Object.keys(body.changed), body.deleted);
+}
+
+/** 서버에서 새로 받은 파일 위에 아직 안 보낸 내 변경을 다시 얹습니다. */
+export function keepLocalFiles(conv, files) {
+  const p = pending.get(conv.id);
+  if (!p) return files;
+  for (const path of [...p.changed, ...p.inflight]) if (conv.files?.[path]) files[path] = conv.files[path];
+  for (const path of p.deleted) delete files[path];
+  return files;
+}
+
+export function scheduleSave(conv, delay = 1500) {
+  const p = pendOf(conv);
+  clearTimeout(p.timer);
+  if (conv.unsaved) return; // 새 대화는 첫 메시지와 같이 보냅니다
+  p.timer = setTimeout(() => saveNow(conv), delay);
 }
 
 export async function saveNow(conv) {
-  clearTimeout(saveTimers.get(conv.id));
-  saveTimers.delete(conv.id);
-  if (!conv.messages.length && !Object.keys(conv.files).length) return; // 빈 대화는 저장하지 않음
-  memoryCache.set(conv.id, conv);
-  upsertList(conv); // 왼쪽 목록의 제목·순서도 맞춥니다
-  if (saving.get(conv.id)) {
-    // 저장 중이면 끝난 뒤 한 번 더
-    saving.set(conv.id, 'again');
-    return;
-  }
-  saving.set(conv.id, true);
+  if (!conv || conv.unsaved) return;
+  const p = pendOf(conv);
+  clearTimeout(p.timer);
+  const body = takePending(conv);
+  if (!body) return;
   try {
-    const { unsaved, ...data } = conv;
-    await api('convs/' + conv.id, {
-      method: 'PUT',
-      body: JSON.stringify(data),
-      headers: {
-        'content-type': 'application/json',
-        'x-title': encodeURIComponent(conv.title || '새 대화'),
-        'x-updated': String(conv.updated),
-        'x-pinned': conv.pinned ? '1' : '0',
-      },
-    });
-    delete conv.unsaved;
+    await api(`convs/${conv.id}/files`, { method: 'PUT', body });
+    donePending(conv, body, true);
     if (state.saveError) {
       state.saveError = '';
       emit('saveError', '');
     }
   } catch (e) {
+    donePending(conv, body, false);
     state.saveError = e.message;
     emit('saveError', e.message);
-  } finally {
-    const again = saving.get(conv.id) === 'again';
-    saving.delete(conv.id);
-    if (again) saveNow(conv);
   }
 }
 
-export async function deleteConv(id) {
-  await api('convs/' + id, { method: 'DELETE' }).catch(() => {});
-  memoryCache.delete(id);
-  state.convs = state.convs.filter((c) => c.id !== id);
-  emit('convs', state.convs);
-  if (state.conv?.id === id) newConv();
-}
-
-export function renameConv(conv, title) {
-  conv.title = title.trim().slice(0, 80) || '새 대화';
-  scheduleSave(conv, 500);
-  emit('conv-meta', conv);
-}
-
-export function togglePin(conv) {
-  conv.pinned = !conv.pinned;
-  scheduleSave(conv, 500);
-  emit('conv-meta', conv);
-}
-
-export async function convById(id) {
-  if (state.conv?.id === id) return state.conv;
-  if (memoryCache.has(id)) return memoryCache.get(id);
-  const conv = await api('convs/' + id);
-  memoryCache.set(id, conv);
-  return conv;
-}
-
-// ── 작업 공간 파일 ──
 export function writeFile(conv, path, content, binary = false) {
   const p = normalizePath(path);
   const existed = !!conv.files[p];
   conv.files[p] = { content: String(content ?? ''), updated: Date.now(), ...(binary ? { binary: true } : {}) };
+  markFiles(conv, [p]);
   emit('files', conv);
   emit('file-written', { conv, path: p });
   return { path: p, existed };
+}
+
+/** 편집기에서 내용을 바로 고친 파일을 알려 줍니다. */
+export function touchFile(conv, path) {
+  if (conv.files[path]) markFiles(conv, [path]);
 }
 
 export function deleteFile(conv, path) {
@@ -227,7 +220,10 @@ export function deleteFile(conv, path) {
       removed.push(k);
     }
   }
-  if (removed.length) emit('files', conv);
+  if (removed.length) {
+    markFiles(conv, [], removed);
+    emit('files', conv);
+  }
   return removed;
 }
 
@@ -243,6 +239,9 @@ export function moveFile(conv, from, to) {
       moved.push([k, nk]);
     }
   }
-  if (moved.length) emit('files', conv);
+  if (moved.length) {
+    markFiles(conv, moved.map((m) => m[1]), moved.map((m) => m[0]));
+    emit('files', conv);
+  }
   return moved;
 }

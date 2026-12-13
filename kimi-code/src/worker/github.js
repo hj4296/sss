@@ -1,10 +1,11 @@
 // 깃허브 액션으로 진짜 빌드하기 (마인크래프트 모드 jar, 노드 프로젝트 등)
 //
 // 설정에 깃허브 토큰과 저장소("사용자/이름")를 넣으면:
-//   1) 저장소가 없으면 비공개로 만들고, 빌드용 워크플로 파일을 넣습니다 (/api/build/setup)
-//   2) 작업 공간 파일을 build/<번호> 가지에 커밋하고 워크플로를 실행합니다 (/api/build)
-//   3) 결과(성공/실패, 로그 끝부분, 결과물 목록)를 알려 줍니다 (/api/build/<번호>)
-//   4) 결과물 압축 파일을 받아 줍니다 (/api/build/<번호>/artifact/<아이디>)
+//   1) 저장소가 없으면 비공개로 만들고, 빌드용 워크플로 파일을 넣습니다 (ensureSetup, /api/build/setup)
+//   2) 작업 공간 파일을 build/<번호> 가지에 커밋하고 워크플로를 실행합니다 (startBuild)
+//   3) 결과(성공/실패, 로그 끝부분, 결과물 목록)를 알려 줍니다 (pollBuild)
+//   4) 결과물 압축 파일을 받아 옵니다 (fetchArtifact)
+// 서버 작업실이 이 함수들을 직접 부르므로 기기를 꺼도 빌드가 이어집니다.
 
 import { getSecrets } from './store.js';
 import { err, json } from './util.js';
@@ -177,92 +178,73 @@ function friendly(e) {
 
 const BUILD_ID_RE = /^[a-z0-9]{6,40}$/;
 
-export async function handleBuild(request, env, url) {
+export async function buildConfigured(env) {
+  return !!(await config(env));
+}
+
+async function needConfig(env) {
   const cfg = await config(env);
-  if (!cfg) return err('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰과 저장소를 넣어 주세요.', 400, { code: 'not_configured' });
-  const parts = url.pathname.split('/').filter(Boolean); // api build [setup|id] [artifact] [aid]
+  if (!cfg) throw new Error('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰과 저장소를 넣어 주세요.');
+  return cfg;
+}
 
+/** 빌드를 시작합니다. files: [{path, content, binary}] → { id, branch, repo } */
+export async function startBuild(env, files, opts = {}) {
+  const cfg = await needConfig(env);
   try {
-    if (parts[2] === 'setup' && request.method === 'POST') {
-      return json(await ensureSetup(env, cfg, true));
-    }
+    if (!files.length) throw new Error('빌드할 파일이 없어요.');
+    if (files.filter((f) => f.binary).length > 40) throw new Error('이진 파일(그림 등)이 너무 많아요 (40개까지).');
+    const total = files.reduce((n, f) => n + String(f.content || '').length, 0);
+    if (total > 20 * 1024 * 1024) throw new Error('파일이 너무 커요 (20MB까지).');
 
-    if (!parts[2] && request.method === 'POST') {
-      const body = await request.json();
-      const files = Array.isArray(body.files) ? body.files : [];
-      if (!files.length) return err('빌드할 파일이 없어요.');
-      const binaries = files.filter((f) => f.binary);
-      if (binaries.length > 40) return err('이진 파일(그림 등)이 너무 많아요 (40개까지).');
-      const total = files.reduce((n, f) => n + String(f.content || '').length, 0);
-      if (total > 20 * 1024 * 1024) return err('파일이 너무 커요 (20MB까지).');
-
-      await ensureSetup(env, cfg);
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      const branch = `build/${id}`;
-
-      const tree = [{ path: WORKFLOW_PATH, mode: '100644', type: 'blob', content: WORKFLOW_YAML }];
-      for (const f of files) {
-        const path = String(f.path || '').replace(/^\/+/, '');
-        if (!path || path.includes('..') || path === WORKFLOW_PATH) continue;
-        const mode = /(^|\/)gradlew$|\.sh$/.test(path) ? '100755' : '100644';
-        if (f.binary) {
-          const blob = await ghJson(
-            await cfg.api(`/repos/${cfg.repo}/git/blobs`, { method: 'POST', body: JSON.stringify({ content: f.content, encoding: 'base64' }) }),
-          );
-          tree.push({ path, mode, type: 'blob', sha: blob.sha });
-        } else {
-          tree.push({ path, mode, type: 'blob', content: String(f.content ?? '') });
-        }
-      }
-      const t = await ghJson(await cfg.api(`/repos/${cfg.repo}/git/trees`, { method: 'POST', body: JSON.stringify({ tree }) }));
-      const c = await ghJson(
-        await cfg.api(`/repos/${cfg.repo}/git/commits`, {
-          method: 'POST',
-          body: JSON.stringify({ message: `키미 빌드 ${id}`, tree: t.sha, parents: [] }),
-        }),
-      );
-      await ghJson(
-        await cfg.api(`/repos/${cfg.repo}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: c.sha }) }),
-      );
-      const inputs = {
-        build_id: id,
-        command: String(body.command || 'gradle build').slice(0, 1000),
-        workdir: String(body.workdir || '.').replace(/\.\./g, '') || '.',
-        java: String(body.java || '21'),
-        gradle: String(body.gradle || ''),
-        artifacts: String(body.artifacts || 'build/libs/*.jar'),
-      };
-      const d = await cfg.api(`/repos/${cfg.repo}/actions/workflows/kimi-build.yml/dispatches`, {
-        method: 'POST',
-        body: JSON.stringify({ ref: branch, inputs }),
-      });
-      if (!d.ok && d.status !== 204) await ghJson(d);
-      return json({ id, branch, repo: cfg.repo });
-    }
-
-    const id = parts[2];
-    if (!BUILD_ID_RE.test(id || '')) return err('잘못된 빌드 번호예요.');
+    await ensureSetup(env, cfg);
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const branch = `build/${id}`;
-
-    const runs = await ghJson(
-      await cfg.api(`/repos/${cfg.repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=5&event=workflow_dispatch`),
+    const tree = [{ path: WORKFLOW_PATH, mode: '100644', type: 'blob', content: WORKFLOW_YAML }];
+    for (const f of files) {
+      const path = String(f.path || '').replace(/^\/+/, '');
+      if (!path || path.includes('..') || path === WORKFLOW_PATH) continue;
+      const mode = /(^|\/)gradlew$|\.sh$/.test(path) ? '100755' : '100644';
+      if (f.binary) {
+        const blob = await ghJson(
+          await cfg.api(`/repos/${cfg.repo}/git/blobs`, { method: 'POST', body: JSON.stringify({ content: f.content, encoding: 'base64' }) }),
+        );
+        tree.push({ path, mode, type: 'blob', sha: blob.sha });
+      } else {
+        tree.push({ path, mode, type: 'blob', content: String(f.content ?? '') });
+      }
+    }
+    const t = await ghJson(await cfg.api(`/repos/${cfg.repo}/git/trees`, { method: 'POST', body: JSON.stringify({ tree }) }));
+    const c = await ghJson(
+      await cfg.api(`/repos/${cfg.repo}/git/commits`, { method: 'POST', body: JSON.stringify({ message: `키미 빌드 ${id}`, tree: t.sha, parents: [] }) }),
     );
+    await ghJson(await cfg.api(`/repos/${cfg.repo}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: c.sha }) }));
+    const inputs = {
+      build_id: id,
+      command: String(opts.command || 'gradle build').slice(0, 1000),
+      workdir: String(opts.workdir || '.').replace(/\.\./g, '') || '.',
+      java: String(opts.java || '21'),
+      gradle: String(opts.gradle || ''),
+      artifacts: String(opts.artifacts || 'build/libs/*.jar'),
+    };
+    const d = await cfg.api(`/repos/${cfg.repo}/actions/workflows/kimi-build.yml/dispatches`, { method: 'POST', body: JSON.stringify({ ref: branch, inputs }) });
+    if (!d.ok && d.status !== 204) await ghJson(d);
+    return { id, branch, repo: cfg.repo };
+  } catch (e) {
+    throw new Error(friendly(e));
+  }
+}
+
+/** 빌드 상태: { status, conclusion?, url?, artifacts?, log?, failed_step? } */
+export async function pollBuild(env, id) {
+  const cfg = await needConfig(env);
+  if (!BUILD_ID_RE.test(id || '')) throw new Error('잘못된 빌드 번호예요.');
+  const branch = `build/${id}`;
+  try {
+    const runs = await ghJson(await cfg.api(`/repos/${cfg.repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=5&event=workflow_dispatch`));
     const run = (runs.workflow_runs || [])[0];
-    if (!run) return json({ status: 'queued', note: '깃허브가 빌드를 준비하고 있어요.' });
-
-    if (parts[3] === 'artifact' && parts[4]) {
-      const aid = parts[4].replace(/\D/g, '');
-      const res = await cfg.api(`/repos/${cfg.repo}/actions/artifacts/${aid}/zip`, { redirect: 'manual' });
-      const loc = res.headers.get('location');
-      if (!loc) return err('결과물을 받지 못했어요 (' + res.status + ').', 502);
-      const file = await fetch(loc);
-      if (!file.ok) return err('결과물을 받지 못했어요 (' + file.status + ').', 502);
-      return new Response(file.body, { headers: { 'content-type': 'application/zip', 'cache-control': 'no-store' } });
-    }
-
-    if (run.status !== 'completed') {
-      return json({ status: run.status, url: run.html_url, started: run.run_started_at });
-    }
+    if (!run) return { status: 'queued' };
+    if (run.status !== 'completed') return { status: run.status, url: run.html_url };
 
     const out = { status: 'completed', conclusion: run.conclusion, url: run.html_url, artifacts: [], log: '' };
     if (run.conclusion === 'success') {
@@ -274,7 +256,7 @@ export async function handleBuild(request, env, url) {
       const jobs = await ghJson(await cfg.api(`/repos/${cfg.repo}/actions/runs/${run.id}/jobs`));
       const job = (jobs.jobs || []).find((j) => j.conclusion && j.conclusion !== 'success') || (jobs.jobs || [])[0];
       if (job) {
-        const failedStep = (job.steps || []).find((s) => s.conclusion === 'failure');
+        const failedStep = (job.steps || []).find((st) => st.conclusion === 'failure');
         if (failedStep) out.failed_step = failedStep.name;
         const lr = await cfg.api(`/repos/${cfg.repo}/actions/jobs/${job.id}/logs`, { redirect: 'manual' });
         const loc = lr.headers.get('location');
@@ -285,13 +267,37 @@ export async function handleBuild(request, env, url) {
       out.log = '(로그를 가져오지 못했어요: ' + String(e?.message || e).slice(0, 200) + ')';
     }
     // 다 끝난 빌드 가지는 지웁니다 (결과물은 3일 동안 남아요).
-    if (!out.artifacts.length || run.conclusion !== 'success') {
-      await cfg.api(`/repos/${cfg.repo}/git/refs/heads/${branch}`, { method: 'DELETE' }).catch(() => {});
-    }
-    return json(out);
+    await cfg.api(`/repos/${cfg.repo}/git/refs/heads/${branch}`, { method: 'DELETE' }).catch(() => {});
+    return out;
   } catch (e) {
-    return err(friendly(e), e?.status && e.status < 500 ? 400 : 502);
+    throw new Error(friendly(e));
   }
+}
+
+/** 결과물 압축 파일 바이트 */
+export async function fetchArtifact(env, artifactId) {
+  const cfg = await needConfig(env);
+  const aid = String(artifactId).replace(/\D/g, '');
+  const res = await cfg.api(`/repos/${cfg.repo}/actions/artifacts/${aid}/zip`, { redirect: 'manual' });
+  const loc = res.headers.get('location');
+  if (!loc) throw new Error('결과물을 받지 못했어요 (' + res.status + ').');
+  const file = await fetch(loc);
+  if (!file.ok) throw new Error('결과물을 받지 못했어요 (' + file.status + ').');
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+/** 설정 화면의 "준비" 단추 */
+export async function handleBuild(request, env, url) {
+  const cfg = await config(env);
+  if (!cfg) return err('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰과 저장소를 넣어 주세요.', 400, { code: 'not_configured' });
+  if (url.pathname === '/api/build/setup' && request.method === 'POST') {
+    try {
+      return json(await ensureSetup(env, cfg, true));
+    } catch (e) {
+      return err(friendly(e), e?.status && e.status < 500 ? 400 : 502);
+    }
+  }
+  return err('없는 주소예요.', 404);
 }
 
 /** 로그에서 중요한 부분만 남깁니다 (시간 표시 제거, 오류 줄 + 끝부분). */

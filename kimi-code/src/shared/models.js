@@ -1,0 +1,112 @@
+// 고를 수 있는 모델
+// price: 100만 토큰당 달러 (입력/출력). 무료 모델은 클라우드플레어 하루 무료량 안에서 공짜.
+
+export const MODELS = [
+  {
+    id: 'kimi-k3.1-pro',
+    name: '키미 K3.1 프로',
+    maker: '문샷',
+    desc: '코딩·에이전트 작업에 가장 강해요. 문맥 100만 토큰, 그림 이해.',
+    kimi: true,
+    vision: true,
+    ctx: 1_000_000,
+    maxOut: 32768,
+    reasoning: ['off', 'low', 'high', 'max'],
+    defaultReasoning: 'max',
+    price: { in: 2, out: 10 },
+    badge: '기본',
+  },
+  {
+    id: 'kimi-k3.1-pro-highspeed',
+    name: '키미 K3.1 프로 고속',
+    maker: '문샷',
+    desc: '같은 모델을 더 빠르게. 값은 조금 더 비싸요.',
+    kimi: true,
+    vision: true,
+    ctx: 1_000_000,
+    maxOut: 32768,
+    reasoning: ['off', 'low', 'high', 'max'],
+    defaultReasoning: 'high',
+    price: null,
+  },
+  {
+    id: '@cf/qwen/qwen3.8-27b',
+    name: '큐웬 3.8 27B',
+    maker: '알리바바',
+    desc: '무료. 도구를 잘 쓰고 빨라요. 키미를 못 쓸 때 대신 쓰기 좋아요.',
+    free: true,
+    ctx: 262_144,
+    maxOut: 16384,
+    reasoning: ['off', 'low', 'medium', 'high'],
+    defaultReasoning: 'medium',
+  },
+  {
+    id: '@cf/openai/gpt-oss-120b',
+    name: 'GPT-OSS 120B',
+    maker: '오픈에이아이',
+    desc: '무료. 항상 생각하고 답해요.',
+    free: true,
+    ctx: 128_000,
+    maxOut: 16384,
+    reasoning: ['low', 'medium', 'high'],
+    defaultReasoning: 'medium',
+  },
+  {
+    id: '@cf/google/gemma-4-26b-a4b-it',
+    name: '젬마 4 26B',
+    maker: '구글',
+    desc: '무료. 가볍고 그림도 이해해요.',
+    free: true,
+    vision: true,
+    ctx: 256_000,
+    maxOut: 8192,
+    reasoning: ['off', 'medium'],
+    defaultReasoning: 'off',
+  },
+  {
+    id: '@cf/zai-org/glm-4.7-flash',
+    name: 'GLM 4.7 플래시',
+    maker: '지푸',
+    desc: '무료. 조금 느리지만 코딩을 꽤 해요.',
+    free: true,
+    ctx: 131_072,
+    maxOut: 16384,
+    reasoning: ['off', 'medium'],
+    defaultReasoning: 'medium',
+  },
+  {
+    id: '@cf/zai-org/glm-5.3',
+    name: 'GLM 5.3',
+    maker: '지푸',
+    desc: '클라우드플레어 유료 요금제에서만 돼요.',
+    paidPlan: true,
+    ctx: 1_048_576,
+    maxOut: 16384,
+    reasoning: ['off', 'low', 'medium', 'high'],
+    defaultReasoning: 'high',
+  },
+  {
+    id: '@cf/deepseek-ai/deepseek-v4.1-flash-1017',
+    name: '딥시크 V4.1 플래시',
+    maker: '딥시크',
+    desc: '클라우드플레어 유료 요금제에서만 돼요.',
+    paidPlan: true,
+    ctx: 1_048_576,
+    maxOut: 16384,
+    reasoning: ['off', 'low', 'medium', 'high'],
+    defaultReasoning: 'high',
+  },
+];
+
+export const REASONING_LABEL = { off: '생각 끔', low: '낮음', medium: '보통', high: '높음', max: '최대' };
+
+export function findModel(id) {
+  return MODELS.find((m) => m.id === id) || MODELS[0];
+}
+
+/** 대략 값 (원). 환율은 대충 1달러 = 1450원으로 셈합니다. */
+export function estimateCost(model, usage) {
+  if (!usage || !model?.price) return null;
+  const usd = (usage.prompt_tokens * model.price.in + usage.completion_tokens * model.price.out) / 1_000_000;
+  return { usd, krw: Math.round(usd * 1450) };
+}

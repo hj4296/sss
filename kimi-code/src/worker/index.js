@@ -1,11 +1,13 @@
 // 키미 코딩 작업실 — 워커 입구
 import { handleLogin, handleLogout, handlePasswordChange, isAuthed, sameOrigin } from './auth.js';
-import { handleChat, handleStatus, handleTitle } from './chat.js';
 import { handleBuild } from './github.js';
-import { handleConvs, handleSettings } from './store.js';
+import { handleStatus } from './model.js';
+import { ConvRoom, IndexRoom } from './room.js';
+import { handleSettings } from './store.js';
 import { err, json } from './util.js';
-import { handleFetch, handleSearch } from './web.js';
 import { FILES } from './static/index.js';
+
+export { ConvRoom, IndexRoom };
 
 // 시험할 때만 쓰는 경로 앞부분 (이 경로로 들어오면 떼고 처리합니다)
 const PREFIXES = ['/__kimi-test'];
@@ -69,16 +71,39 @@ async function routeApi(request, env, url) {
   if (path === '/api/me') return authed ? json({ ok: true }) : err('로그인이 필요해요.', 401);
   if (!authed) return err('로그인이 필요해요.', 401);
 
-  if (path === '/api/chat' && method === 'POST') return handleChat(request, env);
-  if (path === '/api/title' && method === 'POST') return handleTitle(request, env);
   if (path === '/api/status' && method === 'POST') return handleStatus(request, env);
-  if (path === '/api/fetch' && method === 'POST') return handleFetch(request, env, url.hostname);
-  if (path === '/api/search' && method === 'POST') return handleSearch(request, env);
   if (path === '/api/settings') return handleSettings(request, env);
   if (path === '/api/password' && method === 'POST') return handlePasswordChange(request, env);
-  if (path === '/api/convs' || path.startsWith('/api/convs/')) return handleConvs(request, env, url);
-  if (path === '/api/build' || path.startsWith('/api/build/')) return handleBuild(request, env, url);
+  if (path === '/api/convs' || path.startsWith('/api/convs/')) return routeConvs(request, env, url);
+  if (path.startsWith('/api/build/')) return handleBuild(request, env, url);
   return err('없는 주소예요.', 404);
+}
+
+const CONV_ID_RE = /^[a-z0-9-]{6,64}$/;
+
+/** 대화 요청은 대화마다 있는 서버 작업실(내구 객체)로 넘깁니다. */
+async function routeConvs(request, env, url) {
+  const parts = url.pathname.split('/').filter(Boolean); // api convs [id] [동작]
+  if (parts.length === 2) {
+    if (request.method !== 'GET') return err('지원하지 않는 방식이에요.', 405);
+    const items = await env.INDEX.get(env.INDEX.idFromName('all')).list();
+    return json({ items });
+  }
+  const id = parts[2];
+  if (!CONV_ID_RE.test(id)) return err('잘못된 대화 번호예요.');
+  const action = parts.slice(3).join('/');
+  if (action === 'ws') {
+    // 웹소켓은 다른 사이트에서 열 수 없게 출처를 확인합니다.
+    let ok = false;
+    try {
+      ok = new URL(request.headers.get('origin') || '').host === url.host;
+    } catch {}
+    if (!ok) return err('허용되지 않은 요청이에요.', 403);
+  }
+  const req = new Request('https://room/' + action, request);
+  req.headers.set('x-conv-id', id);
+  req.headers.set('x-self-host', url.hostname);
+  return env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(req);
 }
 
 export default {

@@ -1,24 +1,20 @@
 // 앱 전체 화면
 import { api } from '../api.js';
-import { runAgent, setPreviewHandler, stopRun } from '../agent.js';
 import { findModel, MODELS, REASONING_LABEL } from '../models.js';
-import { workspaceNote } from '../prompt.js';
+import { emit, isRunning, loadConvList, on, saveNow, scheduleSave, setPrefs, state, uid, writeFile } from '../store.js';
 import {
   deleteConv,
-  emit,
-  loadConvList,
   newConv,
-  on,
   openConv,
   renameConv,
-  saveNow,
-  scheduleSave,
-  setPrefs,
-  state,
+  runAgain,
+  sendMessage,
+  setConvModel,
+  setPreviewHandler,
+  stopRun,
   togglePin,
-  uid,
-  writeFile,
-} from '../store.js';
+  truncateFrom,
+} from '../sync.js';
 import { downloadBlob } from '../workspace.js';
 import { ChatView } from './chat.js';
 import { confirmDialog, copyText, h, icon, promptDialog, toast } from './dom.js';
@@ -77,7 +73,7 @@ export function startApp(root, { onLogout }) {
     onRetry: () => retry(),
     onUseModel: (id) => {
       setPrefs({ model: id });
-      if (state.conv) state.conv.model = id;
+      if (state.conv) setConvModel(state.conv, id);
       retry();
     },
     onOpenSettings: () => openSettings({ onLogout }),
@@ -86,13 +82,6 @@ export function startApp(root, { onLogout }) {
       ws.openFile(path);
     },
     onSaveCode: (code, lang) => saveCode(code, lang),
-    onLiveFile: (path, content) => {
-      if (!ws.isOpen() && window.innerWidth > 1100 && !autoOpened) {
-        autoOpened = true;
-        ws.toggle(true);
-      }
-      ws.showLive(path, content);
-    },
   });
   let autoOpened = false;
 
@@ -109,7 +98,7 @@ export function startApp(root, { onLogout }) {
       setPrefs({ reasoning: { ...state.prefs.reasoning, [id]: reasonSel.value } });
     },
   });
-  const sendBtn = h('button.send-btn', { type: 'button', title: '보내기', onclick: () => (state.running?.convId === state.conv?.id ? stopRun() : send()) });
+  const sendBtn = h('button.send-btn', { type: 'button', title: '보내기', onclick: () => (isRunning(state.conv) ? stopRun(state.conv).catch((e) => toast(e.message, 'error')) : send()) });
   const editBar = h('div.edit-bar', { hidden: true });
   const composer = h(
     'div.composer',
@@ -158,6 +147,7 @@ export function startApp(root, { onLogout }) {
 
   async function selectConv(id) {
     try {
+      if (state.conv?.id !== id) chat.render({ messages: [], loading: true });
       await openConv(id);
       location.hash = '#/c/' + id;
       if (window.innerWidth < 900) toggleSidebar(false);
@@ -189,7 +179,7 @@ export function startApp(root, { onLogout }) {
     for (const [name, list] of groups) {
       convList.appendChild(h('div.conv-group', name));
       for (const c of list) {
-        const running = state.running?.convId === c.id;
+        const running = !!c.running;
         convList.appendChild(
           h(
             'div.conv-item' + (state.conv?.id === c.id ? '.active' : ''),
@@ -217,9 +207,13 @@ export function startApp(root, { onLogout }) {
           type: 'button',
           onclick: async () => {
             closeMenus();
-            if (state.running?.convId === item.id) return toast('실행 중인 대화는 지울 수 없어요.', 'warn');
+            if (item.running) return toast('실행 중인 대화는 지울 수 없어요. 먼저 멈춰 주세요.', 'warn');
             if (await confirmDialog('대화 지우기', `"${item.title}" 대화와 작업 공간 파일을 모두 지울까요? 되돌릴 수 없어요.`, { danger: true, okLabel: '지우기' })) {
-              await deleteConv(item.id);
+              try {
+                await deleteConv(item.id);
+              } catch (e) {
+                return toast('지우지 못했어요: ' + e.message, 'error');
+              }
               if (!state.conv || state.conv.id === item.id) location.hash = '';
             }
           },
@@ -265,10 +259,7 @@ export function startApp(root, { onLogout }) {
             onclick: () => {
               closeMenus();
               setPrefs({ model: m.id });
-              if (state.conv) {
-                state.conv.model = m.id;
-                if (state.conv.messages.length) scheduleSave(state.conv, 3000);
-              }
+              if (state.conv) setConvModel(state.conv, m.id);
               updateTopbar();
               updateComposer();
             },
@@ -292,7 +283,7 @@ export function startApp(root, { onLogout }) {
   async function renameCurrent(conv = state.conv) {
     if (!conv) return;
     const t = await promptDialog('대화 이름 바꾸기', { value: conv.title });
-    if (t !== null) renameConv(conv, t);
+    if (t !== null) renameConv(conv, t).catch(() => {});
   }
 
   function exportConv(conv) {
@@ -333,7 +324,7 @@ export function startApp(root, { onLogout }) {
 
   function updateComposer() {
     const m = currentModel();
-    const running = state.running?.convId === state.conv?.id;
+    const running = isRunning(state.conv);
     sendBtn.replaceChildren(icon(running ? 'stop' : 'send', 18));
     sendBtn.classList.toggle('stop', running);
     sendBtn.title = running ? '멈추기 (Esc)' : '보내기';
@@ -342,7 +333,7 @@ export function startApp(root, { onLogout }) {
     agentChip.title = state.prefs.agent ? '인공지능이 파일을 만들고 코드를 실행해요 (누르면 끔)' : '대화만 해요 (누르면 켬)';
     const cur = state.prefs.reasoning?.[m.id] || m.defaultReasoning;
     reasonSel.replaceChildren(...m.reasoning.map((r) => h('option', { value: r, selected: r === cur }, REASONING_LABEL[r])));
-    textarea.placeholder = running ? '답하는 중… (멈추려면 Esc)' : window.innerWidth < 640 ? '무엇이든 부탁하세요' : `${m.name}에게 물어보거나 만들어 달라고 하세요`;
+    textarea.placeholder = running ? '서버에서 일하는 중… 창을 닫아도 계속돼요 (멈추려면 Esc)' : window.innerWidth < 640 ? '무엇이든 부탁하세요' : `${m.name}에게 물어보거나 만들어 달라고 하세요`;
   }
 
   function autosize() {
@@ -411,7 +402,7 @@ export function startApp(root, { onLogout }) {
   let editing = null; // 고쳐서 다시 보내는 사용자 메시지
 
   function startEdit(m) {
-    if (state.running) return toast('답하는 중에는 고칠 수 없어요.', 'warn');
+    if (isRunning(state.conv)) return toast('답하는 중에는 고칠 수 없어요.', 'warn');
     editing = m;
     textarea.value = m.content || '';
     editBar.hidden = false;
@@ -427,7 +418,7 @@ export function startApp(root, { onLogout }) {
   }
 
   async function send(override) {
-    if (state.running) {
+    if (isRunning(state.conv)) {
       toast('답이 끝난 뒤에 보내 주세요 (멈추려면 Esc).', 'warn');
       return;
     }
@@ -435,22 +426,19 @@ export function startApp(root, { onLogout }) {
     if (!text && !attachments.length) return;
     const conv = state.conv || newConv();
     if (editing) {
-      const i = conv.messages.indexOf(editing);
-      if (i >= 0) conv.messages.splice(i);
+      const fromId = editing.id;
       editing = null;
       editBar.hidden = true;
-      chat.render(conv);
+      try {
+        await truncateFrom(conv, fromId);
+      } catch (e) {
+        return toast('고치지 못했어요: ' + e.message, 'error');
+      }
     }
     const files = attachments.filter((a) => a.kind !== 'image');
     const images = attachments.filter((a) => a.kind === 'image').map((a) => a.dataUrl);
     let added = [];
     if (files.length) added = await ws.uploadFiles(files.map((a) => a.file), { quiet: true });
-    const ctx = [];
-    if (files.length) ctx.push(`[사용자가 파일을 올렸어요: ${files.map((a) => a.name).join(', ')} → 작업 공간에 파일 ${added.length}개를 넣었어요]`);
-    if (state.prefs.agent) {
-      const note = workspaceNote(conv.files);
-      if (note) ctx.push(note);
-    }
     const msg = {
       id: uid(),
       role: 'user',
@@ -458,56 +446,62 @@ export function startApp(root, { onLogout }) {
       at: Date.now(),
       ...(images.length ? { images } : {}),
       ...(attachments.length ? { attachments: attachments.map(({ kind, name, size }) => ({ kind, name, size })) } : {}),
-      ...(ctx.length ? { ctx: ctx.join('\n\n') } : {}),
+      ...(files.length ? { note: `[사용자가 파일을 올렸어요: ${files.map((a) => a.name).join(', ')} → 작업 공간에 파일 ${added.length}개를 넣었어요]` } : {}),
     };
-    conv.model = state.prefs.model;
-    conv.messages.push(msg);
+    setConvModel(conv, state.prefs.model);
+    const saved = { attachments: [...attachments], text: textarea.value };
     attachments.length = 0;
     renderAttachments();
     if (override === undefined) textarea.value = '';
     autosize();
-    if (conv.messages.length === 1) chat.render(conv);
-    else chat.addMessage(msg);
-    chat.scrollToBottom(true);
-    scheduleSave(conv, 1500);
-    updateTopbar();
+    chat.stick = true;
     location.hash = '#/c/' + conv.id;
-    run(conv);
-  }
-
-  async function run(conv) {
     autoOpened = ws.isOpen();
     try {
-      await runAgent(conv);
+      await sendMessage(conv, msg);
+    } catch (e) {
+      toast('보내지 못했어요: ' + e.message, 'error');
+      if (override === undefined) textarea.value = saved.text;
+      attachments.push(...saved.attachments.filter((a) => a.kind === 'image'));
+      renderAttachments();
+      autosize();
+    }
+    chat.scrollToBottom(true);
+    updateTopbar();
+  }
+
+  async function regenerate(userMsg) {
+    const conv = state.conv;
+    if (isRunning(conv)) return;
+    const i = conv.messages.indexOf(userMsg);
+    if (i < 0) return;
+    try {
+      if (conv.messages[i + 1]) await truncateFrom(conv, conv.messages[i + 1].id);
+      await runAgain(conv);
     } catch (e) {
       toast(e.message, 'error');
     }
   }
 
-  function regenerate(userMsg) {
-    if (state.running) return;
+  async function retry() {
     const conv = state.conv;
-    const i = conv.messages.indexOf(userMsg);
-    if (i < 0) return;
-    conv.messages.splice(i + 1);
-    chat.render(conv);
-    run(conv);
-  }
-
-  function retry() {
-    if (state.running) return;
-    const conv = state.conv;
+    if (!conv || isRunning(conv)) return;
     let i = conv.messages.length - 1;
     while (i >= 0 && conv.messages[i].role !== 'user') i--;
     if (i < 0) return;
     // 오류 난 답만 지우고, 앞서 성공한 도구 결과는 남깁니다.
-    while (conv.messages.length > i + 1) {
-      const last = conv.messages[conv.messages.length - 1];
-      if (last.role === 'assistant' && (last.error || (!last.content && !last.tool_calls?.length))) conv.messages.pop();
+    let j = conv.messages.length;
+    while (j > i + 1) {
+      const m = conv.messages[j - 1];
+      if (m.role === 'assistant' && (m.error || (!m.content && !m.tool_calls?.length))) j--;
       else break;
     }
-    chat.render(conv);
-    run(conv);
+    try {
+      if (j < conv.messages.length) await truncateFrom(conv, conv.messages[j].id);
+      await runAgain(conv);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
   }
 
   // ── 이벤트 ──
@@ -545,8 +539,8 @@ export function startApp(root, { onLogout }) {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'o') {
       e.preventDefault();
       startNew();
-    } else if (e.key === 'Escape' && state.running && !document.querySelector('.overlay')) {
-      stopRun();
+    } else if (e.key === 'Escape' && isRunning(state.conv) && !document.querySelector('.overlay')) {
+      stopRun(state.conv).catch(() => {});
     }
   });
   document.addEventListener('kc-filecount', (e) => {
@@ -557,13 +551,9 @@ export function startApp(root, { onLogout }) {
     const id = /^#\/c\/([\w-]+)/.exec(location.hash)?.[1];
     if (id && id !== state.conv?.id) selectConv(id);
   });
-  window.addEventListener('beforeunload', (e) => {
-    if (state.running) {
-      e.preventDefault();
-      e.returnValue = '';
-    }
-    if (state.conv?.messages.length) saveNow(state.conv);
-  });
+  // 일은 서버가 하니 창을 닫아도 돼요. 고친 파일만 서둘러 보냅니다.
+  window.addEventListener('pagehide', () => state.conv && saveNow(state.conv));
+  window.addEventListener('focus', () => loadConvList().catch(() => {}));
 
   on('convs', renderSidebar);
   on('conv', (conv) => {
@@ -577,22 +567,22 @@ export function startApp(root, { onLogout }) {
     renderSidebar();
   });
   on('conv-rerender', (conv) => conv === state.conv && chat.render(conv));
-  on('message-added', ({ conv, msg }) => conv === state.conv && chat.addMessage(msg));
-  on('message-delta', ({ conv, msg }) => conv === state.conv && chat.update(msg));
-  on('message-updated', ({ conv, msg }) => {
-    if (conv !== state.conv) return;
-    if (msg.role === 'assistant') {
-      const node = chat.nodes.get(msg.id);
-      if (node) chat.paintAssistant(node);
-      chat.updateFooters();
-    } else if (msg.role === 'tool') chat.applyToolResult(msg);
-    chat.scrollToBottom();
-  });
+  on('message-added', ({ conv, msg }) => conv === state.conv && chat.upsert(msg));
+  on('message-updated', ({ conv, msg }) => conv === state.conv && chat.upsert(msg));
   on('tool-output', ({ conv, msg }) => conv === state.conv && chat.toolOutput(msg));
-  on('running', () => {
+  on('running', (conv) => {
+    if (conv && conv !== state.conv) return renderSidebar();
     updateComposer();
     renderSidebar();
+    chat.setRun(state.conv?.run || null);
     chat.updateFooters();
+  });
+  // 인공지능이 파일을 만들면 넓은 화면에서는 작업 공간을 한 번 열어 줍니다.
+  on('file-written', ({ conv, path }) => {
+    if (conv !== state.conv || !isRunning(conv) || autoOpened || ws.isOpen() || window.innerWidth <= 1100) return;
+    autoOpened = true;
+    ws.toggle(true);
+    ws.openFile(path, { quiet: true });
   });
   on('prefs', (p) => {
     document.documentElement.dataset.theme = p.theme;

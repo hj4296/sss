@@ -37,6 +37,9 @@ export class ChatView {
     this.cardById = new Map(); // tool_call_id → 카드
     this.pendingRaf = new Set();
     this.conv = null;
+    this.run = null;
+    this.pendingEl = null; // "생각 중…" 표시
+    this.pendingTimer = null;
     this.stick = true;
     scroller.addEventListener('scroll', () => {
       this.stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140;
@@ -67,7 +70,8 @@ export class ChatView {
     this.cards.clear();
     this.cardById.clear();
     if (!conv || !conv.messages.length) {
-      this.list.appendChild(this.emptyState());
+      if (!conv?.loading) this.list.appendChild(this.emptyState());
+      this.setRun(conv?.run || null);
       return;
     }
     for (const m of conv.messages) {
@@ -75,8 +79,50 @@ export class ChatView {
       this.addMessage(m, false);
     }
     this.updateFooters();
+    this.setRun(conv.run || null);
     this.stick = true;
     requestAnimationFrame(() => this.scrollToBottom(true));
+  }
+
+  /** 서버에서 받은 메시지를 붙이거나 바꿉니다. */
+  upsert(m) {
+    const node = this.nodes.get(m.id);
+    if (m.role === 'tool') this.applyToolResult(m);
+    else if (!node) return this.addMessage(m);
+    else if (m.role === 'assistant') {
+      node.m = m;
+      this.paintAssistant(node, true);
+    } else node.m = m;
+    this.updateFooters();
+    this.scrollToBottom();
+  }
+
+  /** 서버가 일하는 중이면 맨 아래에 "생각 중… 경과 시간"을 보여 줍니다. */
+  setRun(run) {
+    this.run = run;
+    const show = !!run && (run.wait === 'model' || run.stop);
+    if (!show) {
+      this.pendingEl?.remove();
+      this.pendingEl = null;
+      clearInterval(this.pendingTimer);
+      this.pendingTimer = null;
+      return;
+    }
+    if (!this.pendingEl) {
+      this.pendingLabel = h('span.pending-label');
+      this.pendingEl = h('div.msg.assistant.pending', h('div.avatar', 'K'), h('div.msg-body', h('div.pending-line', h('span.dots', h('i'), h('i'), h('i')), this.pendingLabel)));
+    }
+    this.list.querySelector('.empty')?.remove();
+    this.list.appendChild(this.pendingEl);
+    const tick = () => {
+      const r = this.run;
+      if (!r || !this.pendingLabel) return;
+      const ms = Math.max(0, Date.now() - (r.stepStarted || r.started || Date.now()));
+      this.pendingLabel.textContent = r.stop ? '멈추는 중…' : `생각 중… ${fmtDuration(ms)}`;
+    };
+    tick();
+    if (!this.pendingTimer) this.pendingTimer = setInterval(tick, 1000);
+    this.scrollToBottom();
   }
 
   emptyState() {
@@ -106,6 +152,7 @@ export class ChatView {
     if (m.role === 'user') this.list.appendChild(this.userEl(m));
     else if (m.role === 'assistant') this.list.appendChild(this.assistantEl(m));
     else if (m.role === 'tool') this.applyToolResult(m);
+    if (this.pendingEl) this.list.appendChild(this.pendingEl); // 늘 맨 아래에
     if (live) {
       this.updateFooters();
       this.scrollToBottom();
@@ -305,7 +352,7 @@ export class ChatView {
     if (!card || !card.el.open) return;
     const pre = card.detail.querySelector('.tool-live');
     if (pre) {
-      pre.textContent = t.output.slice(-20000);
+      pre.textContent = (t.output || '').slice(-20000);
       pre.scrollTop = pre.scrollHeight;
     }
   }
@@ -372,7 +419,7 @@ export class ChatView {
       while (next < msgs.length && msgs[next].role === 'tool') next++;
       const last = next >= msgs.length || msgs[next].role === 'user';
       node.footer.textContent = '';
-      node.footer.hidden = !last || m.streaming || (state.running?.convId === conv.id && next >= msgs.length);
+      node.footer.hidden = !last || m.streaming || (!!conv.run && next >= msgs.length);
       if (node.footer.hidden) continue;
       // 이 차례 전체의 사용량 합계
       const turn = msgs.slice(turnStart + 1, next).filter((x) => x.role === 'assistant');

@@ -1,7 +1,7 @@
 // 오른쪽 작업 공간 패널: 파일 나무, 편집기, 미리보기
 import { CodeEditor } from '../editor.js';
 import { PreviewFrame } from '../sandbox.js';
-import { deleteFile, moveFile, on, scheduleSave, state, writeFile } from '../store.js';
+import { deleteFile, moveFile, on, scheduleSave, state, touchFile, writeFile } from '../store.js';
 import {
   downloadBlob,
   downloadFile,
@@ -260,6 +260,7 @@ export class WorkspacePanel {
     if (!conv || !path || !conv.files[path] || conv.files[path].binary) return;
     conv.files[path].content = text;
     conv.files[path].updated = Date.now();
+    touchFile(conv, path);
     if (this.saveState) this.saveState.textContent = '고침';
     clearTimeout(this.editTimer);
     this.editTimer = setTimeout(() => {

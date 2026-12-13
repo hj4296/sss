@@ -2,22 +2,9 @@
 // conv.files = { [경로]: { content: 글자 또는 base64, binary?: true, updated: 시각 } }
 
 import { strToU8, strFromU8, unzipSync, zipSync } from 'fflate';
+import { humanSize, normalizePath, treeText } from '../shared/paths.js';
 
-export function normalizePath(p) {
-  let s = String(p ?? '').trim().replace(/\\/g, '/');
-  s = s.replace(/^(\.\/)+/, '').replace(/^\/+/, '').replace(/\/{2,}/g, '/');
-  if (s.startsWith('project/')) s = s.slice(8);
-  const parts = [];
-  for (const seg of s.split('/')) {
-    if (!seg || seg === '.') continue;
-    if (seg === '..') throw new Error('경로에 ".." 은 쓸 수 없어요: ' + p);
-    parts.push(seg);
-  }
-  const out = parts.join('/');
-  if (!out) throw new Error('파일 경로가 비어 있어요.');
-  if (out.length > 300) throw new Error('파일 경로가 너무 길어요.');
-  return out;
-}
+export { humanSize, normalizePath, treeText };
 
 export function bytesToB64(bytes) {
   let s = '';
@@ -73,25 +60,6 @@ export function listPaths(files) {
     if (fa !== fb) return fa ? -1 : 1; // 폴더 안 파일 먼저 (트리처럼)
     return a.localeCompare(b) || da - db;
   });
-}
-
-export function humanSize(n) {
-  if (n < 1024) return n + 'B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + 'KB';
-  return (n / 1024 / 1024).toFixed(1) + 'MB';
-}
-
-/** list_files 도구가 돌려주는 글 */
-export function treeText(files) {
-  const paths = Object.keys(files || {}).sort();
-  if (!paths.length) return '(작업 공간이 비어 있어요)';
-  return paths
-    .map((p) => {
-      const f = files[p];
-      const lines = f.binary ? '' : `, ${f.content.split('\n').length}줄`;
-      return `${p}  (${humanSize(fileSize(f))}${lines}${f.binary ? ', 이진 파일' : ''})`;
-    })
-    .join('\n');
 }
 
 export function makeZip(files, rootName = '') {

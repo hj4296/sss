@@ -1,5 +1,5 @@
 // 모델에게 주는 지시문과, 대화를 모델에 보낼 모양으로 바꾸는 부분
-import { treeText } from './workspace.js';
+import { treeText } from './paths.js';
 
 export function systemPrompt({ agent, webTools, githubConfigured, customInstructions, date = new Date() }) {
   const today = date.toISOString().slice(0, 10);
@@ -12,7 +12,9 @@ Today is ${today}.`);
     parts.push(`# Environment
 - Every conversation has a project workspace (virtual file system). Files you create there appear in the user's side panel, where they can open, edit, preview (HTML) and download them one by one or as a ZIP. This is how you GIVE files to the user.
 - Tools: write_file, edit_file, read_file, list_files, delete_file, move_file, run_python, run_javascript, check_html${webTools ? ', fetch_url, web_search' : ''}${githubConfigured ? ', build_project' : ''}.
-- run_python executes real CPython (Pyodide) in the browser with the workspace as the current directory; files it writes (including binary: PNG, ZIP, JAR...) are saved to the workspace. Use it to test code, generate assets (e.g. pixel-art textures with Pillow), transform data, create archives, etc.
+- You run on the server, so your work continues even when the user closes the site or turns off their device. File tools, fetch_url, web_search and build_project always work.
+- run_python, run_javascript and check_html run in the user's browser, so they work only while the user has this chat open. If one returns "device offline", do not retry it in this turn: continue with the other tools (review the code carefully${githubConfigured ? ', or run/compile it with build_project on the build machine' : ''}), and at the end tell the user which checks are still to be done.
+- run_python executes real CPython (Pyodide) with the workspace as the current directory; files it writes (including binary: PNG, ZIP, JAR...) are saved to the workspace. Use it to test code, generate assets (e.g. pixel-art textures with Pillow), transform data, create archives, etc.
 - run_javascript executes JS in a Web Worker (no DOM). check_html renders a page in the visible preview and returns console errors.${
       githubConfigured
         ? '\n- build_project runs a real build on a fresh Ubuntu machine with JDK/Gradle/Node/Python and returns the log; outputs (e.g. the mod .jar) are copied into the workspace under build-output/.'

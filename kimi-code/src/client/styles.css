@@ -2272,3 +2272,16 @@ p.help {
     display: none;
   }
 }
+
+/* 서버가 일하는 중 표시 */
+.msg.pending .pending-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.msg.pending .pending-label {
+  font-variant-numeric: tabular-nums;
+}
