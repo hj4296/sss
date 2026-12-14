@@ -21,6 +21,7 @@ import { humanSize, normalizePath } from '../shared/paths.js';
 import { buildApiMessages, systemPrompt, workspaceNote } from '../shared/prompt.js';
 import { DEVICE_TOOLS, toolsFor } from '../shared/tooldefs.js';
 import { buildConfigured, fetchArtifact, pollBuild, startBuild } from './github.js';
+import { resolveModel } from './catalog.js';
 import { callModel, makeTitle, PROVIDER_NAME } from './model.js';
 import { err, json } from './util.js';
 import { fetchUrl, htmlToMarkdown, searchWeb } from './web.js';
@@ -41,7 +42,11 @@ function cleanSettings(s = {}) {
   const model = findModel(String(s.model || ''));
   return {
     model: model.id,
-    reasoning: model.reasoning?.includes(s.reasoning) ? s.reasoning : model.defaultReasoning,
+    // 목록에서 새로 찾은 모델은 생각 정도를 서버가 다 알지 못해서, 고른 값을 그대로 두고 부를 때 맞춥니다.
+    reasoning:
+      model.reasoning?.includes(s.reasoning) || (model.dynamic && ['auto', 'off', 'low', 'medium', 'high'].includes(s.reasoning))
+        ? s.reasoning
+        : model.defaultReasoning,
     agent: s.agent !== false,
     webTools: s.webTools !== false,
     maxSteps: clamp(Math.round(Number(s.maxSteps) || 60), 1, 300),
@@ -604,7 +609,7 @@ export class ConvRoom extends DurableObject {
 
   async stepModel(run) {
     const s = run.settings;
-    const model = findModel(s.model);
+    const model = await resolveModel(this.env, s.model);
     if (run.steps >= s.maxSteps) {
       await this.addMsg({
         id: uid(),
@@ -620,7 +625,9 @@ export class ConvRoom extends DurableObject {
     run.wait = 'model';
     await this.saveRun();
 
-    const opts = { agent: s.agent, webTools: s.webTools, githubConfigured: run.github };
+    // 도구를 못 쓰는 모델이면 글로만 답하게 합니다.
+    const canTools = model.tools !== false;
+    const opts = { agent: s.agent && canTools, webTools: s.webTools && canTools, githubConfigured: run.github && canTools };
     const sys = systemPrompt({ ...opts, customInstructions: s.customInstructions, date: new Date() });
     const tools = toolsFor(opts);
     const messages = buildApiMessages({ messages: this.msgs.map((r) => this.msgObj(r)) }, model, sys);
@@ -675,6 +682,7 @@ export class ConvRoom extends DurableObject {
         ms: Date.now() - run.stepStarted,
       },
     };
+    if (res.noTools || !canTools) msg.meta.noTools = true;
     if (!msg.reasoning) delete msg.reasoning;
     if (res.tool_calls.length) msg.tool_calls = res.tool_calls;
     if (res.usage) {

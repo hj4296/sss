@@ -1,6 +1,6 @@
 // 앱 전체 화면
 import { api } from '../api.js';
-import { findModel, MODELS, REASONING_LABEL } from '../models.js';
+import { findModel, REASONING_LABEL } from '../models.js';
 import { emit, isRunning, loadConvList, on, saveNow, scheduleSave, setPrefs, state, uid, writeFile } from '../store.js';
 import {
   deleteConv,
@@ -18,6 +18,7 @@ import {
 import { downloadBlob } from '../workspace.js';
 import { ChatView } from './chat.js';
 import { confirmDialog, copyText, h, icon, promptDialog, toast } from './dom.js';
+import { buildModelPicker } from './modelpicker.js';
 import { openSettings } from './settings.js';
 import { WorkspacePanel } from './workspace.js';
 
@@ -81,7 +82,7 @@ export function startApp(root, { onLogout }) {
       if (state.conv) setConvModel(state.conv, id);
       retry();
     },
-    onOpenSettings: () => openSettings({ onLogout }),
+    onOpenSettings: (provider) => openSettings({ onLogout, initialTab: 'models', focusProvider: provider || '' }),
     onOpenFile: (path) => {
       ws.toggle(true);
       ws.openFile(path);
@@ -247,41 +248,27 @@ export function startApp(root, { onLogout }) {
   function closeMenus() {
     for (const m of document.querySelectorAll('.menu')) {
       document.removeEventListener('pointerdown', m._outside);
+      m._cleanup?.();
       m.remove();
     }
   }
 
   function openModelPicker(e) {
     closeMenus();
-    const cur = currentModel().id;
-    const menu = h(
-      'div.menu.model-menu',
-      MODELS.map((m) =>
-        h(
-          'button.model-item' + (m.id === cur ? '.active' : ''),
-          {
-            type: 'button',
-            onclick: () => {
-              closeMenus();
-              setPrefs({ model: m.id });
-              if (state.conv) setConvModel(state.conv, m.id);
-              updateTopbar();
-              updateComposer();
-            },
-          },
-          h(
-            'div.model-line',
-            h('b', m.name),
-            m.badge ? h('span.tag.accent', m.badge) : null,
-            m.free ? h('span.tag.free', '무료') : null,
-            m.paidPlan ? h('span.tag', '유료 요금제') : null,
-            m.vision ? h('span.tag', '그림') : null,
-            m.id === cur ? icon('check', 15) : null,
-          ),
-          h('div.model-desc', `${m.maker} · ${m.desc}`),
-        ),
-      ),
-    );
+    const menu = buildModelPicker({
+      current: currentModel().id,
+      onPick: (m) => {
+        closeMenus();
+        setPrefs({ model: m.id });
+        if (state.conv) setConvModel(state.conv, m.id);
+        updateTopbar();
+        updateComposer();
+      },
+      onOpenSettings: (provider) => {
+        closeMenus();
+        openSettings({ onLogout, initialTab: 'models', focusProvider: provider });
+      },
+    });
     placeMenu(menu, e.currentTarget);
   }
 
@@ -561,6 +548,10 @@ export function startApp(root, { onLogout }) {
   window.addEventListener('focus', () => loadConvList().catch(() => {}));
 
   on('convs', renderSidebar);
+  on('catalog', () => {
+    updateTopbar();
+    updateComposer();
+  });
   on('conv', (conv) => {
     chat.render(conv);
     renderSidebar();

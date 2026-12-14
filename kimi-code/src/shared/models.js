@@ -1,5 +1,8 @@
 // 고를 수 있는 모델
 // price: 100만 토큰당 달러 (입력/출력). 무료 모델은 클라우드플레어 하루 무료량 안에서 공짜.
+// 여기 있는 건 기본으로 늘 보이는 모델이고, 나머지는 연결처에서 불러와요 (catalog.js).
+
+import { describeModel, familyOf, makerOf, parseModelId, prettyName, sizeOf } from './catalog.js';
 
 export const MODELS = [
   {
@@ -98,10 +101,51 @@ export const MODELS = [
   },
 ];
 
-export const REASONING_LABEL = { off: '생각 끔', low: '낮음', medium: '보통', high: '높음', max: '최대' };
+export const REASONING_LABEL = { auto: '생각 기본', off: '생각 끔', low: '낮음', medium: '보통', high: '높음', max: '최대' };
+
+// 불러온 모델 (화면에서 목록을 받으면 채워요)
+const known = new Map();
+export function registerModels(list) {
+  for (const m of list || []) if (m?.id) known.set(m.id, m);
+}
+
+/** 클라우드플레어 모델 (기본 목록에 없는 것) */
+export function describeWorkersModel(id, props = {}) {
+  const fam = familyOf(id);
+  const efforts = props.efforts || [];
+  const reasoning = efforts.length
+    ? ['auto', ...['off', 'low', 'medium', 'high'].filter((r) => (r === 'off' ? efforts.includes('none') : efforts.includes(r)))]
+    : ['auto'];
+  const size = sizeOf(id);
+  return {
+    id,
+    name: prettyName(id),
+    maker: makerOf(id),
+    desc: [props.paidPlan ? '클라우드플레어 유료 요금제에서만 돼요.' : '무료 (클라우드플레어 하루 무료량 안에서).', fam.desc, size ? `크기: ${size}.` : '']
+      .filter(Boolean)
+      .join(' '),
+    tags: fam.tags,
+    free: !props.paidPlan,
+    paidPlan: !!props.paidPlan,
+    provider: 'workers',
+    vision: !!props.vision,
+    tools: props.tools ?? false,
+    ctx: props.ctx || 32_768,
+    maxOut: Math.min(16384, Math.max(2048, Math.floor((props.ctx || 32768) / 4))),
+    reasoning,
+    defaultReasoning: 'auto',
+    dynamic: true,
+  };
+}
 
 export function findModel(id) {
-  return MODELS.find((m) => m.id === id) || MODELS[0];
+  id = String(id || '');
+  const m = MODELS.find((x) => x.id === id) || known.get(id);
+  if (m) return m;
+  const parsed = parseModelId(id);
+  if (parsed) return describeModel(parsed.provider, parsed.model);
+  if (/^@cf\/[\w.-]+\/[\w.:-]+$/.test(id)) return describeWorkersModel(id);
+  return MODELS[0];
 }
 
 /** 대략 값 (원). 환율은 대충 1달러 = 1450원으로 셈합니다. */

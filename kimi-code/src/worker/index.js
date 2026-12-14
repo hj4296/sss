@@ -1,5 +1,6 @@
 // 키미 코딩 작업실 — 워커 입구
 import { getSession, handleAccount, handleAccountState, handleLogin, handleLogout, handleSetup, sameOrigin } from './auth.js';
+import { handleModels } from './catalog.js';
 import { handleBuild } from './github.js';
 import { handleStatus } from './model.js';
 import { ConvRoom, IndexRoom } from './room.js';
@@ -75,6 +76,7 @@ async function routeApi(request, env, url) {
 
   if (path === '/api/account') return handleAccount(request, env, session);
   if (path === '/api/status' && method === 'POST') return handleStatus(request, env);
+  if (path === '/api/models' && method === 'GET') return handleModels(request, env);
   if (path === '/api/settings') return handleSettings(request, env, session);
   if (path === '/api/convs' || path.startsWith('/api/convs/')) return routeConvs(request, env, url, session.role);
   if (path.startsWith('/api/build/')) {

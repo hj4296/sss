@@ -1,6 +1,7 @@
 // 화면 상태
 // 대화 내용은 서버 작업실에 있고, 여기 있는 것은 화면에 보이는 사본입니다 (sync.js 가 맞춰 줍니다).
 import { api } from './api.js';
+import { registerModels } from './models.js';
 import { normalizePath } from './workspace.js';
 
 export const DEFAULT_PREFS = {
@@ -19,6 +20,8 @@ export const state = {
   convs: [], // 왼쪽 목록 { id, title, updated, pinned, running }
   conv: null, // 지금 열린 대화 { id, title, ..., messages, files, run }
   settings: null,
+  catalog: null, // 모델 목록 { groups:[{id,name,free,badge,ready,models,error}] }
+  catalogLoading: false,
   prefs: { ...DEFAULT_PREFS, ...safeJson(localStorage.getItem('kc_prefs')) },
   saveError: '',
 };
@@ -63,6 +66,27 @@ export async function loadSettings() {
   localStorage.setItem('kc_prefs', JSON.stringify(state.prefs));
   emit('prefs', state.prefs);
   return state.settings;
+}
+
+// ── 모델 목록 ──
+let catalogJob = null;
+/** refresh: '' (기억해 둔 목록), 'all', 또는 연결처 이름 */
+export function loadCatalog(refresh = '') {
+  if (catalogJob && !refresh) return catalogJob;
+  state.catalogLoading = true;
+  emit('catalog', state.catalog);
+  catalogJob = api('models' + (refresh ? '?refresh=' + encodeURIComponent(refresh) : ''))
+    .then((data) => {
+      state.catalog = data;
+      for (const g of data.groups || []) registerModels(g.models);
+      return data;
+    })
+    .finally(() => {
+      state.catalogLoading = false;
+      catalogJob = null;
+      emit('catalog', state.catalog);
+    });
+  return catalogJob;
 }
 
 let prefsTimer = null;

@@ -1,7 +1,7 @@
 // 시작점: 로그인 확인 → 앱 열기
 import './styles.css';
 import { api, setUnauthorizedHandler } from './api.js';
-import { loadSettings, state } from './store.js';
+import { loadCatalog, loadSettings, state } from './store.js';
 import { startApp } from './ui/app.js';
 import { toast } from './ui/dom.js';
 import { showLogin } from './ui/login.js';
@@ -31,6 +31,7 @@ async function boot() {
   }
   started = true;
   startApp(root, { onLogout: logout });
+  loadCatalog().catch(() => {}); // 모델 목록은 뒤에서 불러와요.
 }
 
 async function logout() {

@@ -10,24 +10,24 @@
 // 1~3은 흘려 받기로 받아 서버에서 모읍니다 (오래 걸리는 답에서 연결이 끊기지 않게).
 
 import { splitThink } from '../shared/args.js';
+import { parseModelId } from '../shared/catalog.js';
+import { PROVIDERS } from '../shared/providers.js';
 import { ChatAccumulator } from '../shared/sse.js';
-import { DEFAULT_MOONSHOT_BASE, getSecrets } from './store.js';
+import { providerConfig } from './providers.js';
+import { getSecrets } from './store.js';
 import { json } from './util.js';
 
 export const PROVIDER_NAME = {
-  moonshot: '문샷',
-  nvidia: '엔비디아',
-  openrouter: '오픈라우터',
+  ...Object.fromEntries(PROVIDERS.map((p) => [p.id, p.name])),
   workers: '클라우드플레어 직접 실행',
   unified: '클라우드플레어 통합 결제',
 };
 
-// 오픈AI 방식으로 부르는 곳
-const OPENAI_STYLE = {
-  moonshot: { base: (s) => s.moonshot_base || DEFAULT_MOONSHOT_BASE, key: (s) => s.moonshot_key, model: (s) => s.moonshot_model, think: 'reasoning_content' },
-  nvidia: { base: (s) => s.nvidia_base || 'https://integrate.api.nvidia.com/v1', key: (s) => s.nvidia_key, model: (s) => s.nvidia_model, think: 'reasoning_content' },
-  openrouter: { base: () => 'https://openrouter.ai/api/v1', key: (s) => s.openrouter_key, model: (s) => s.openrouter_model, think: 'reasoning' },
-};
+// 오픈AI 방식으로 부르는 곳 (워커스 인공지능이 아닌 모든 곳)
+const isOpenAIStyle = (p) => p !== 'workers' && p !== 'unified';
+
+// 키미 길에서 설정의 "모델 이름 바꾸기"를 쓰는 곳
+const KIMI_OVERRIDE = { moonshot: 'moonshot_model', nvidia: 'nvidia_model', openrouter: 'openrouter_model' };
 
 const KIMI_ROUTES = {
   'kimi-k3.1-pro': [
@@ -238,12 +238,33 @@ async function readStream(res, signal) {
 }
 
 /** 문샷·엔비디아·오픈라우터: 오픈AI 방식으로 흘려 받습니다. */
+/** 도구를 못 쓰는 모델용: 도구 호출·결과를 글로 바꿉니다. */
+export function flattenTools(messages) {
+  const out = [];
+  for (const m of messages) {
+    let msg;
+    if (m.role === 'tool') {
+      msg = { role: 'user', content: `[도구 결과] ${typeof m.content === 'string' ? m.content : JSON.stringify(m.content)}` };
+    } else if (m.role === 'assistant' && m.tool_calls?.length) {
+      const calls = m.tool_calls.map((tc) => `[도구 호출 ${tc.function?.name}(${String(tc.function?.arguments || '').slice(0, 2000)})]`).join('\n');
+      msg = { role: 'assistant', content: [m.content || '', calls].filter(Boolean).join('\n') };
+    } else {
+      msg = { role: m.role, content: m.content ?? '' };
+    }
+    // 같은 쪽 말이 이어지면 하나로 합칩니다 (번갈아 말해야 하는 곳이 있어요).
+    const last = out[out.length - 1];
+    if (last && last.role === msg.role && msg.role !== 'system' && typeof last.content === 'string' && typeof msg.content === 'string') {
+      last.content += '\n\n' + msg.content;
+    } else out.push(msg);
+  }
+  return out;
+}
+
 async function openaiOnce(secrets, route, req, signal) {
-  const cfg = OPENAI_STYLE[route.p];
-  const base = cfg.base(secrets).replace(/\/+$/, '');
-  const key = cfg.key(secrets);
-  // 모델 이름 바꾸기는 기본 모델에만 씁니다 (고속판 이름은 그대로).
-  const model = (route.id.endsWith('kimi-k3.1-pro') && cfg.model(secrets)) || route.id;
+  const cfg = providerConfig(secrets, route.p);
+  if (!cfg?.ready) throw new Error(`401 ${PROVIDER_NAME[route.p] || route.p} 열쇠가 없어요.`);
+  // 모델 이름 바꾸기는 키미 기본 모델에만 씁니다 (고속판 이름은 그대로).
+  const model = (route.kimi && route.id.endsWith('kimi-k3.1-pro') && secrets[KIMI_OVERRIDE[route.p]]) || route.id;
   let think = cfg.think;
   const body = {
     model,
@@ -253,24 +274,33 @@ async function openaiOnce(secrets, route, req, signal) {
     max_tokens: req.max_tokens,
   };
   if (req.tools?.length) body.tools = req.tools;
-  if (req.reasoning) {
+  const lvl = req.reasoning;
+  if (lvl && lvl !== 'auto') {
     if (route.p === 'openrouter') {
-      body.reasoning = req.reasoning === 'off' ? { enabled: false } : { effort: req.reasoning === 'low' ? 'low' : 'high' };
+      body.reasoning = lvl === 'off' ? { enabled: false } : { effort: lvl === 'low' ? 'low' : lvl === 'medium' ? 'medium' : 'high' };
+    } else if (route.kimi) {
+      body.reasoning_effort = kimiEffort(lvl);
+      if (route.p === 'nvidia' && lvl === 'off') body.chat_template_kwargs = { thinking: false };
     } else {
-      body.reasoning_effort = kimiEffort(req.reasoning);
-      if (route.p === 'nvidia' && req.reasoning === 'off') body.chat_template_kwargs = { thinking: false };
+      body.reasoning_effort = lvl === 'off' ? 'none' : lvl === 'max' ? 'high' : lvl;
     }
   }
-  const headers = { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'text/event-stream' };
-  if (route.p === 'openrouter') headers['x-title'] = 'Kimi Code';
+  const headers = { ...cfg.headers, accept: 'text/event-stream' };
+  const outKey = () => ('max_tokens' in body ? 'max_tokens' : 'max_completion_tokens');
 
   let busyTries = 0;
-  for (let attempt = 0; attempt < 7; attempt++) {
-    const res = await fetch(base + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal });
-    if (res.ok) return { id: model, parsed: await readStream(res, signal) };
+  let stripped = false;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const res = await fetch(cfg.base + '/chat/completions', { method: 'POST', headers, body: JSON.stringify(body), signal });
+    if (res.ok) return { id: model, parsed: await readStream(res, signal), noTools: !!req.tools?.length && !body.tools };
     const text = await res.text().catch(() => '');
     // 받지 않는 설정은 빼고 다시 해 봅니다.
     if (res.status === 400 || res.status === 422) {
+      if (/max_completion_tokens/i.test(text) && 'max_tokens' in body) {
+        body.max_completion_tokens = body.max_tokens;
+        delete body.max_tokens;
+        continue;
+      }
       if (/reasoning_effort/i.test(text) && 'reasoning_effort' in body) {
         delete body.reasoning_effort;
         continue;
@@ -283,15 +313,32 @@ async function openaiOnce(secrets, route, req, signal) {
         delete body.stream_options;
         continue;
       }
-      if (/reasoning_content|\breasoning\b/i.test(text) && think) {
+      if (/reasoning_content|\breasoning\b/i.test(text) && (think || body.reasoning)) {
         think = null;
-        body.messages = cleanMessages(req.messages, null);
-        if (route.p === 'openrouter') delete body.reasoning;
+        body.messages = body.tools ? cleanMessages(req.messages, null) : flattenTools(cleanMessages(req.messages, null));
+        delete body.reasoning;
         continue;
       }
-      if (/max_tokens|max_completion_tokens|maximum.*tokens/i.test(text) && body.max_tokens > 8192) {
-        body.max_tokens = body.max_tokens > 16384 ? 16384 : 8192;
+      if (/max_tokens|max_completion_tokens|maximum.*tokens|max.?output/i.test(text) && body[outKey()] > 4096) {
+        const k = outKey();
+        body[k] = body[k] > 16384 ? 16384 : body[k] > 8192 ? 8192 : 4096;
         continue;
+      }
+      // 도구를 못 쓰는 모델이면 도구 없이 글로만 답하게 합니다.
+      if (/tool|function/i.test(text) && body.tools) {
+        delete body.tools;
+        body.messages = flattenTools(body.messages);
+        continue;
+      }
+      // 무엇이 문제인지 말해 주지 않으면 덤으로 넣은 설정을 한꺼번에 빼고 한 번만 더 해 봅니다.
+      if (!stripped) {
+        stripped = true;
+        const before = JSON.stringify(body);
+        delete body.reasoning_effort;
+        delete body.chat_template_kwargs;
+        delete body.stream_options;
+        delete body.reasoning;
+        if (JSON.stringify(body) !== before) continue;
       }
     }
     // 붐빔·잠깐 한도는 조금 기다렸다 한 번 더 (더 길게 기다리는 건 작업실이 해요).
@@ -312,35 +359,56 @@ async function openaiOnce(secrets, route, req, signal) {
 async function workersOnce(env, route, req, isKimi, signal) {
   const input = { messages: cleanMessages(req.messages, isKimi ? 'reasoning_content' : null), max_tokens: req.max_tokens };
   if (req.tools?.length) input.tools = req.tools;
+  const lvl = req.reasoning;
+  let extra = false;
   if (isKimi) {
-    if (req.reasoning) input.reasoning_effort = kimiEffort(req.reasoning);
+    if (lvl && lvl !== 'auto') input.reasoning_effort = kimiEffort(lvl);
   } else {
     const r = WORKERS_REASONING[route.id];
-    if (r && req.reasoning === 'off') Object.assign(input, r.off);
-    else if (r?.effort && req.reasoning && req.reasoning !== 'off') input.reasoning_effort = req.reasoning === 'max' ? 'high' : req.reasoning;
+    if (r && lvl === 'off') Object.assign(input, r.off);
+    else if (r?.effort && lvl && lvl !== 'off' && lvl !== 'auto') input.reasoning_effort = lvl === 'max' ? 'high' : lvl;
+    else if (!r && lvl && lvl !== 'auto') {
+      // 목록에서 새로 찾은 모델: 생각 정도를 넣어 보고, 안 받으면 빼고 다시 해요.
+      input.reasoning_effort = lvl === 'off' ? 'none' : lvl === 'max' ? 'high' : lvl;
+      extra = true;
+    }
   }
   // 워커스 인공지능은 멈춤 신호를 받지 않아서, 멈추면 기다리지 않고 바로 끝냅니다.
   const stopped = new Promise((_, reject) => {
     if (signal?.aborted) reject(new Error('멈췄어요.'));
     signal?.addEventListener('abort', () => reject(new Error('멈췄어요.')), { once: true });
   });
-  const data = await Promise.race([env.AI.run(route.id, input), stopped]);
-  return { id: route.id, data };
+  try {
+    const data = await Promise.race([env.AI.run(route.id, input), stopped]);
+    return { id: route.id, data };
+  } catch (e) {
+    if (!extra || signal?.aborted) throw e;
+    delete input.reasoning_effort;
+    const data = await Promise.race([env.AI.run(route.id, input), stopped]);
+    return { id: route.id, data };
+  }
+}
+
+function missingKey(p) {
+  const e = new Error(`${PROVIDER_NAME[p] || p} 열쇠가 없어요. 설정 → 모델 연결에서 열쇠를 넣어 주세요.`);
+  e.data = { code: 'missing_key', provider: p, problems: [] };
+  return e;
 }
 
 /** 쓸 길을 고릅니다. */
 async function pickRoutes(env, model) {
   const secrets = await getSecrets(env);
   const isKimi = model in KIMI_ROUTES;
+  const hasKey = (p) => !isOpenAIStyle(p) || providerConfig(secrets, p)?.ready;
   let routes;
   if (isKimi) {
-    routes = KIMI_ROUTES[model].filter((r) => !OPENAI_STYLE[r.p] || OPENAI_STYLE[r.p].key(secrets));
+    routes = KIMI_ROUTES[model].filter((r) => hasKey(r.p)).map((r) => ({ ...r, kimi: true }));
     const pref = secrets.route_pref || 'auto';
     if (pref !== 'auto') {
       const only = routes.filter((r) => r.p === pref);
       if (!only.length) {
         const e = new Error(
-          OPENAI_STYLE[pref] && !OPENAI_STYLE[pref].key(secrets)
+          isOpenAIStyle(pref) && !hasKey(pref)
             ? `${PROVIDER_NAME[pref]} 연결을 고르셨는데 열쇠가 없어요. 설정에서 열쇠를 넣어 주세요.`
             : '고른 연결 방식으로는 이 모델을 쓸 수 없어요.',
         );
@@ -355,9 +423,14 @@ async function pickRoutes(env, model) {
   } else if (/^@cf\/[\w.-]+\/[\w.:-]+$/.test(model)) {
     routes = [{ p: 'workers', id: model }];
   } else {
-    const e = new Error('알 수 없는 모델이에요: ' + model);
-    e.data = { code: 'model_error', problems: [] };
-    throw e;
+    const parsed = parseModelId(model);
+    if (!parsed) {
+      const e = new Error('알 수 없는 모델이에요: ' + model);
+      e.data = { code: 'model_error', problems: [] };
+      throw e;
+    }
+    if (!hasKey(parsed.provider)) throw missingKey(parsed.provider);
+    routes = [{ p: parsed.provider, id: parsed.model }];
   }
   return { routes, isKimi, secrets };
 }
@@ -380,9 +453,9 @@ export async function callModel(env, req, signal) {
   try {
     for (const route of routes) {
       try {
-        const out = OPENAI_STYLE[route.p] ? await openaiOnce(secrets, route, req, ctrl.signal) : await workersOnce(env, route, req, isKimi, ctrl.signal);
+        const out = isOpenAIStyle(route.p) ? await openaiOnce(secrets, route, req, ctrl.signal) : await workersOnce(env, route, req, isKimi, ctrl.signal);
         failed.delete(`${route.p}:${route.id}`);
-        return { ...(out.parsed || parseCompletion(out.data)), provider: route.p, providerModel: out.id };
+        return { ...(out.parsed || parseCompletion(out.data)), provider: route.p, providerModel: out.id, noTools: !!out.noTools };
       } catch (e) {
         if (signal?.aborted) throw e;
         if (ctrl.signal.aborted) {
@@ -405,7 +478,7 @@ export async function callModel(env, req, signal) {
     signal?.removeEventListener('abort', onAbort);
   }
   // 열쇠를 넣은 곳(문샷·엔비디아·오픈라우터)의 이유가 가장 중요해요.
-  const main = problems.find((p) => OPENAI_STYLE[p.provider]) || problems[0];
+  const main = problems.find((p) => isOpenAIStyle(p.provider)) || problems[0];
   const busy = problems.some((p) => isBusy(p.raw));
   const e = new Error(main ? `${PROVIDER_NAME[main.provider] || main.provider}: ${main.message}` : '연결할 수 있는 길이 없어요.');
   e.data = { code: busy ? 'busy' : isKimi ? 'kimi_unavailable' : 'model_error', problems, busyProvider: busy ? (problems.find((p) => isBusy(p.raw)) || {}).provider : undefined };
@@ -443,12 +516,14 @@ export async function handleStatus(request, env) {
   const req = { messages: [{ role: 'user', content: 'Say OK' }], max_tokens: 64, reasoning: 'off' };
   const results = await Promise.all(
     KIMI_ROUTES['kimi-k3.1-pro'].map(async (route) => {
-      if (OPENAI_STYLE[route.p] && !OPENAI_STYLE[route.p].key(secrets))
+      if (isOpenAIStyle(route.p) && !providerConfig(secrets, route.p)?.ready)
         return { provider: route.p, ok: false, missing: true, message: '열쇠가 없어요 (설정에서 넣으면 쓸 수 있어요).' };
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 60_000);
       try {
-        const out = OPENAI_STYLE[route.p] ? await openaiOnce(secrets, route, req, ctrl.signal) : await workersOnce(env, route, req, true, ctrl.signal);
+        const out = isOpenAIStyle(route.p)
+          ? await openaiOnce(secrets, { ...route, kimi: true }, req, ctrl.signal)
+          : await workersOnce(env, route, req, true, ctrl.signal);
         failed.delete(`${route.p}:${route.id}`);
         return { provider: route.p, ok: true, message: `연결돼요 (${out.id}).` };
       } catch (e) {

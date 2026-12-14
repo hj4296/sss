@@ -1,5 +1,6 @@
 // 대화 화면: 메시지 그리기, 실시간 갱신
 import { estimateCost, findModel } from '../models.js';
+import { PROVIDERS } from '../../shared/providers.js';
 import { esc, highlight, renderMarkdown } from '../markdown.js';
 import { partialJsonString } from '../../shared/sse.js';
 import { state, uid } from '../store.js';
@@ -20,7 +21,13 @@ const TOOL_META = {
   build_project: { icon: 'tool', label: '빌드', key: 'command' },
 };
 
-const PROVIDER_LABEL = { moonshot: '문샷 직접', nvidia: '엔비디아 무료', openrouter: '오픈라우터', workers: '클라우드플레어', unified: '통합 결제' };
+const PROVIDER_LABEL = {
+  ...Object.fromEntries(PROVIDERS.map((p) => [p.id, p.name])),
+  moonshot: '문샷 직접',
+  nvidia: '엔비디아 무료',
+  workers: '클라우드플레어',
+  unified: '통합 결제',
+};
 
 export class ChatView {
   /**
@@ -247,6 +254,8 @@ export class ChatView {
         h('div.note', '출력 길이 제한에 걸려 잘렸어요. ', h('button.link', { type: 'button', onclick: () => this.cb.onSend('이어서 계속해 줘.') }, '이어서 쓰기')),
       );
     if (m.meta?.empty && !m.error) node.extra.appendChild(h('div.note', '(빈 응답이에요. 다시 생성해 보세요.)'));
+    if (m.meta?.noTools && !m.error)
+      node.extra.appendChild(h('div.note', '이 모델은 도구를 못 써서 파일을 직접 만들지 못하고 글로만 답했어요. 파일을 만들어 받으려면 도구를 쓰는 모델(키미 등)로 바꿔 주세요.'));
   }
 
   errorBox(m) {
@@ -257,8 +266,10 @@ export class ChatView {
       box.appendChild(
         h(
           'div.error-help',
-          h('p', '무료 서버에 사람이 몰려서 10분 넘게 기다렸는데도 자리가 나지 않았어요. 보통 조금 뒤에 다시 하면 돼요.'),
-          h('p', '자주 이러면 설정에서 문샷 열쇠(유료, 가장 빠름)를 같이 넣어 두세요. 그러면 붐빌 때 문샷을 먼저 써요.'),
+          h('p', '서버에 사람이 몰려서 10분 넘게 기다렸는데도 자리가 나지 않았어요. 보통 조금 뒤에 다시 하면 돼요.'),
+          findModel(m.meta?.model).kimi
+            ? h('p', '자주 이러면 설정에서 문샷 열쇠(유료, 가장 빠름)를 같이 넣어 두세요. 그러면 붐빌 때 문샷을 먼저 써요.')
+            : h('p', '급하면 위쪽 모델 이름을 눌러 다른 곳의 모델로 바꿔서 다시 해 보세요.'),
         ),
       );
     } else if (d.code === 'kimi_unavailable' && d.problems?.length) {
@@ -283,7 +294,14 @@ export class ChatView {
         d.code === 'kimi_unavailable' || d.code === 'model_error' || d.code === 'busy'
           ? h('button.btn.sm', { type: 'button', onclick: () => this.cb.onUseModel('@cf/qwen/qwen3.8-27b') }, '무료 모델(큐웬)로 다시')
           : null,
-        d.code === 'kimi_unavailable' ? h('button.btn.sm.primary', { type: 'button', onclick: () => this.cb.onOpenSettings() }, icon('settings', 14), '설정 열기') : null,
+        d.code === 'kimi_unavailable' || d.code === 'missing_key' || d.code === 'model_error'
+          ? h(
+              'button.btn.sm.primary',
+              { type: 'button', onclick: () => this.cb.onOpenSettings(d.provider || '') },
+              icon('settings', 14),
+              d.code === 'missing_key' ? '열쇠 넣기' : '설정 열기',
+            )
+          : null,
       ),
     );
     return box;
@@ -451,7 +469,8 @@ export class ChatView {
       const model = findModel(m.meta?.model);
       const usd = turn.reduce((n, x) => n + (estimateCost(findModel(x.meta?.model), x.meta?.usage, x.meta?.provider)?.usd || 0), 0);
       const cost = usd > 0 ? { usd, krw: Math.round(usd * 1450) } : null;
-      const bits = [model.name + (m.meta?.provider && model.kimi ? ` · ${PROVIDER_LABEL[m.meta.provider] || m.meta.provider}` : '')];
+      const via = m.meta?.provider && (model.kimi || (model.dynamic && !model.provider)) ? ` · ${PROVIDER_LABEL[m.meta.provider] || m.meta.provider}` : model.dynamic && model.provider && model.provider !== 'workers' ? ` · ${PROVIDER_LABEL[model.provider] || model.provider}` : '';
+      const bits = [model.name + via];
       if (usage.prompt_tokens || usage.completion_tokens) bits.push(`입력 ${fmtTokens(usage.prompt_tokens)} · 출력 ${fmtTokens(usage.completion_tokens)}`);
       if (cost) bits.push(`약 ${cost.krw.toLocaleString()}원`);
       if (usage.ms) bits.push(fmtDuration(usage.ms));
