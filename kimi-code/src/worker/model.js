@@ -66,12 +66,23 @@ const WORKERS_REASONING = {
 const failed = new Map(); // `${p}:${id}` → { at, message }
 const SKIP_MS = 5 * 60 * 1000;
 
+// 하루·한 주·한 달 쓸 양을 다 쓴 것 (기다려도 금방 안 풀려요). 대기열이 꽉 찬 것(붐빔)과는 달라요.
+export function usedUp(message) {
+  const m = String(message || '');
+  return (
+    !/max_wait_ms|overloaded/i.test(m) &&
+    /daily|weekly|monthly|per.?(day|week|month)|tokens per day|\bTPD\b|\bRPD\b|PerDay|quota|exceeded your|insufficient_quota|free-models-per-day/i.test(m)
+  );
+}
+
 function markFailed(route, message) {
-  failed.set(`${route.p}:${route.id}`, { at: Date.now(), message });
+  // 다 쓴 곳은 한동안(하루 한도 1시간, 주·달 한도 6시간) 건너뛰어서, 단계마다 헛걸음하지 않게 해요.
+  const ms = !usedUp(message) ? SKIP_MS : /week|month/i.test(String(message)) ? 6 * 3600_000 : 3600_000;
+  failed.set(`${route.p}:${route.id}`, { at: Date.now(), until: Date.now() + ms, message });
 }
 function recentlyFailed(route) {
   const f = failed.get(`${route.p}:${route.id}`);
-  return f && Date.now() - f.at < SKIP_MS ? f : null;
+  return f && Date.now() < (f.until || f.at + SKIP_MS) ? f : null;
 }
 
 /** 오류를 알아듣기 쉬운 말로 */
@@ -343,7 +354,8 @@ async function openaiOnce(secrets, route, req, signal) {
       }
     }
     // 붐빔·잠깐 한도는 조금 기다렸다 한 번 더 (더 길게 기다리는 건 작업실이 해요).
-    if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && busyTries < 1) {
+    // 하루·한 주·한 달 양을 다 쓴 것은 기다려도 안 풀리니 바로 다음 곳으로 넘어가요.
+    if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && busyTries < 1 && !usedUp(text)) {
       busyTries++;
       const after = Number(res.headers.get('retry-after'));
       const wait = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 20_000) : 6000;
@@ -409,7 +421,10 @@ const AUTO_DEFAULTS = {
 };
 // 클라우드플레어 무료 모델 (하루 무료량이 적어서 맨 뒤에)
 const AUTO_WORKERS = ['@cf/openai/gpt-oss-120b', '@cf/qwen/qwen3.8-27b'];
-const AUTO_PER_PROVIDER = 2;
+// 연결처마다 몇 개의 모델을 차례로 쓸지 (많을수록 한 곳이 막혀도 오래 이어서 써요).
+// 엔비디아는 하루 한도 없이 분당 횟수만 있어서 더 많이 넣어요.
+const AUTO_PER_PROVIDER = 3;
+const AUTO_PER_NVIDIA = 5;
 
 /** 무료 자동: 열쇠를 넣은 무료 연결처의 코딩 잘하는 모델을 실력 순으로 */
 export async function autoRoutes(env, secrets) {
@@ -426,7 +441,7 @@ export async function autoRoutes(env, secrets) {
         .map((id) => ({ p: p.id, id, rank: codingRank(id) }))
         .filter((r) => r.rank < 999 || r.id === 'openrouter/free')
         .sort((a, b) => a.rank - b.rank)
-        .slice(0, AUTO_PER_PROVIDER);
+        .slice(0, p.id === 'nvidia' ? AUTO_PER_NVIDIA : AUTO_PER_PROVIDER);
       out.push(...best);
     }),
   );
@@ -532,8 +547,8 @@ export async function callModel(env, req, signal) {
         const routeProblem = busy || isRouteError(route.p, message);
         problems.push({ provider: route.p, model: route.id, message: explain(route.p, message), raw: message.slice(0, 300), routeProblem });
         if (busy) {
-          // 붐빔은 다음 길을 써 봐요. 자동 길은 잠깐 뒤로 미뤄 둬요.
-          if (route.auto) markFailed(route, message);
+          // 붐빔은 다음 길을 써 봐요. 자동 길과 양을 다 쓴 길은 뒤로 미뤄 둬요.
+          if (route.auto || usedUp(message)) markFailed(route, message);
           continue;
         }
         if (routeProblem || route.auto) {

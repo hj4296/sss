@@ -245,3 +245,34 @@ test('대신 쓰기는 길 문제가 아닌 오류(대화가 너무 김)에는 �
   await assert.rejects(callModel(env, { model: 'mistral::devstral-latest', messages: msgs, max_tokens: 4000, fallback: true }), /길이|413/);
   assert.ok(calls.every((c) => c.url.includes('mistral')));
 });
+
+test('많이 쓰기: 다 쓴 곳은 기다리지 않고 넘어가고, 한동안 건너뛰어요', async () => {
+  const env = await useEnv({ groq_key: 'gsk_t', zai_key: 'z_t' });
+  const { usedUp } = await import('../src/worker/model.js');
+  assert.ok(usedUp('429 Rate limit reached for model `openai/gpt-oss-120b` on tokens per day (TPD): Limit 200000'));
+  assert.ok(usedUp('429 {"error":{"status":"RESOURCE_EXHAUSTED","message":"Quota exceeded for metric: generate_content_free_tier_requests, limit: 250"}}'));
+  assert.ok(usedUp('429 Rate limit exceeded: free-models-per-day'));
+  assert.ok(!usedUp('503 {"message":"router policy class \\"default\\" queue max_wait_ms limit reached","type":"Overloaded"}'), '대기열 꽉 참은 붐빔이에요');
+  assert.ok(!usedUp('429 Rate limit exceeded: please slow down'), '분당 한도는 잠깐 기다리면 돼요');
+
+  mockFetch((n, body, url) => (url.includes('groq') ? new Response('{"error":{"message":"Rate limit reached for model on tokens per day (TPD)"}}', { status: 429 }) : okAnswer()));
+  const t0 = Date.now();
+  const r = await callModel(env, { model: 'groq::openai/gpt-oss-120b', messages: msgs, tools, max_tokens: 4000, fallback: true });
+  assert.ok(Date.now() - t0 < 3000, '하루 한도는 기다리지 않아요');
+  assert.equal(calls.filter((c) => c.url.includes('groq') && c.body.model === 'openai/gpt-oss-120b').length, 1, '다 쓴 모델은 한 번만 물어봐요');
+  assert.notEqual(r.provider, 'groq');
+
+  // 다음 단계에서는 다 쓴 그로크 모델을 맨 뒤로 미뤄요
+  const { autoRoutes } = await import('../src/worker/model.js');
+  const ids = (await autoRoutes(env, { groq_key: 'gsk_t', zai_key: 'z_t' })).map((x) => `${x.p}:${x.id}`);
+  assert.equal(ids.at(-1), 'groq:openai/gpt-oss-120b');
+});
+
+test('많이 쓰기: 엔비디아는 무료 모델을 더 많이 차례로 써요', async () => {
+  const env = await useEnv({ nvidia_key: 'nvapi-t' });
+  const ids = ['deepseek-ai/deepseek-v4-pro', 'z-ai/glm-5.3', 'qwen/qwen3-coder-480b-a35b-instruct', 'minimaxai/minimax-m3', 'mistralai/devstral-2-123b-instruct', 'openai/gpt-oss-120b', 'google/gemma-4-27b-it'];
+  await env.KV.put('cache:models:nvidia', JSON.stringify({ at: Date.now(), models: ids.map((id) => describeModel('nvidia', id)) }));
+  const { autoRoutes } = await import('../src/worker/model.js');
+  const got = (await autoRoutes(env, { nvidia_key: 'nvapi-t' })).filter((x) => x.p === 'nvidia' && !x.kimi);
+  assert.equal(got.length, 5);
+});
