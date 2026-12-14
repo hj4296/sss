@@ -25,7 +25,7 @@ export const PROVIDER_NAME = {
 // 오픈AI 방식으로 부르는 곳
 const OPENAI_STYLE = {
   moonshot: { base: (s) => s.moonshot_base || DEFAULT_MOONSHOT_BASE, key: (s) => s.moonshot_key, model: (s) => s.moonshot_model, think: 'reasoning_content' },
-  nvidia: { base: () => 'https://integrate.api.nvidia.com/v1', key: (s) => s.nvidia_key, model: (s) => s.nvidia_model, think: 'reasoning_content' },
+  nvidia: { base: (s) => s.nvidia_base || 'https://integrate.api.nvidia.com/v1', key: (s) => s.nvidia_key, model: (s) => s.nvidia_model, think: 'reasoning_content' },
   openrouter: { base: () => 'https://openrouter.ai/api/v1', key: (s) => s.openrouter_key, model: (s) => s.openrouter_model, think: 'reasoning' },
 };
 
@@ -90,20 +90,28 @@ export function explain(provider, message) {
     if (/^404\b|not found/i.test(m)) return '모델 이름을 찾지 못했어요. 설정에서 엔비디아 모델 이름을 확인해 주세요.';
     if (/^402\b|credit/i.test(m)) return '엔비디아 무료 크레딧을 다 썼어요.';
     if (/^429\b|rate.?limit|too many/i.test(m)) return '무료 한도(분당 약 40번)를 넘었어요. 1분쯤 뒤 다시 해 주세요.';
+    if (/max_wait_ms|overloaded|^50[234]\b/i.test(m)) return '무료 서버에 사람이 몰려 대기열이 꽉 찼어요. 조금 뒤 다시 하면 보통 돼요.';
   }
-  if (/^401\b|invalid_authentication|unauthori[sz]ed|invalid.*api.?key/i.test(m)) return `${who} 열쇠가 맞지 않아요. 설정에서 다시 넣어 주세요.`;
-  if (/^402\b|insufficient|balance|quota|credit/i.test(m)) return `${who} 잔액이 부족해요. ${who}에서 충전해 주세요.`;
-  if (/^429\b|rate.?limit|too many requests/i.test(m)) return `${who}에 너무 자주 요청했어요. 잠시 뒤 다시 해 주세요.`;
-  if (/^404\b|model_not_found|not found/i.test(m)) return `${who}에서 모델 이름을 찾지 못했어요. 설정에서 모델 이름을 확인해 주세요.`;
-  if (/3040|capacity|overloaded|^50[234]\b/i.test(m)) return `${who} 서버가 지금 붐비거나 멈춰 있어요. 잠시 뒤 다시 해 주세요.`;
+  if (/^401\b|invalid_authentication|unauthori[sz]ed|invalid.*api.?key/i.test(m)) return '열쇠가 맞지 않아요. 설정에서 다시 넣어 주세요.';
+  if (/^402\b|insufficient|balance|quota|credit/i.test(m)) return `잔액이 부족해요. ${who}에서 충전해 주세요.`;
+  if (/^429\b|rate.?limit|too many requests/i.test(m)) return '너무 자주 요청했어요. 잠시 뒤 다시 해 주세요.';
+  if (/^404\b|model_not_found|not found/i.test(m)) return '모델 이름을 찾지 못했어요. 설정에서 모델 이름을 확인해 주세요.';
+  if (/3040|capacity|overloaded|^50[234]\b/i.test(m)) return '서버가 지금 붐비거나 멈춰 있어요. 잠시 뒤 다시 해 주세요.';
   if (/context|too long|maximum.*tokens|max_tokens/i.test(m)) return '대화가 모델이 받을 수 있는 길이를 넘었어요. 새 대화를 시작하거나 오래된 내용을 줄여 주세요.';
-  if (/연결이 \d+분 동안 멈췄|network|fetch failed|ECONN|socket/i.test(m)) return `${who} 연결이 끊겼어요: ${m.slice(0, 200)}`;
+  if (/연결이 \d+분 동안 멈췄|network|fetch failed|ECONN|socket/i.test(m)) return `연결이 끊겼어요: ${m.slice(0, 200)}`;
   return m.slice(0, 300);
 }
 
 // 다음 길로 넘어가도 되는 오류 (권한·요금·모델 없음·한도·서버 멈춤)
 export function isRouteError(provider, message) {
   return /5018|5035|2021|5007|5028|not allowed|not available|Free plan|credits|No such model|deprecated|^40[1234]\b|^429\b|^50[234]\b|rate.?limit|invalid_authentication|unauthori[sz]ed|insufficient|balance|model_not_found|not found/i.test(
+    String(message || ''),
+  );
+}
+
+// 잠깐 붐비거나 끊긴 것 (조금 뒤 다시 하면 될 수 있는 오류)
+export function isBusy(message) {
+  return /^(429|500|502|503|504|529)\b|overloaded|capacity|3040|max_wait_ms|too many requests|rate.?limit|연결이 \d+분 동안 멈췄|fetch failed|network|ECONNRESET|socket|1분 안에 답이 없었/i.test(
     String(message || ''),
   );
 }
@@ -286,11 +294,11 @@ async function openaiOnce(secrets, route, req, signal) {
         continue;
       }
     }
-    // 붐빔·잠깐 한도는 조금 기다렸다 한 번 더 (최대 두 번).
-    if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && busyTries < 2) {
+    // 붐빔·잠깐 한도는 조금 기다렸다 한 번 더 (더 길게 기다리는 건 작업실이 해요).
+    if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && busyTries < 1) {
       busyTries++;
       const after = Number(res.headers.get('retry-after'));
-      const wait = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 30_000) : busyTries * 8000;
+      const wait = Number.isFinite(after) && after > 0 ? Math.min(after * 1000, 20_000) : 6000;
       await sleep(wait, signal);
       continue;
     }
@@ -384,6 +392,7 @@ export async function callModel(env, req, signal) {
         }
         const message = String(e?.message || e);
         problems.push({ provider: route.p, model: route.id, message: explain(route.p, message), raw: message.slice(0, 300) });
+        if (isBusy(message)) continue; // 붐빔은 다음 길을 써 보고, 기억하지는 않아요.
         if (isRouteError(route.p, message)) {
           markFailed(route, message);
           continue;
@@ -395,8 +404,11 @@ export async function callModel(env, req, signal) {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
   }
-  const e = new Error(problems.length ? problems[problems.length - 1].message : '연결할 수 있는 길이 없어요.');
-  e.data = { code: isKimi ? 'kimi_unavailable' : 'model_error', problems };
+  // 열쇠를 넣은 곳(문샷·엔비디아·오픈라우터)의 이유가 가장 중요해요.
+  const main = problems.find((p) => OPENAI_STYLE[p.provider]) || problems[0];
+  const busy = problems.some((p) => isBusy(p.raw));
+  const e = new Error(main ? `${PROVIDER_NAME[main.provider] || main.provider}: ${main.message}` : '연결할 수 있는 길이 없어요.');
+  e.data = { code: busy ? 'busy' : isKimi ? 'kimi_unavailable' : 'model_error', problems, busyProvider: busy ? (problems.find((p) => isBusy(p.raw)) || {}).provider : undefined };
   throw e;
 }
 
@@ -441,8 +453,8 @@ export async function handleStatus(request, env) {
         return { provider: route.p, ok: true, message: `연결돼요 (${out.id}).` };
       } catch (e) {
         const message = ctrl.signal.aborted ? '1분 안에 답이 없었어요. 붐비는 중일 수 있어요.' : String(e?.message || e);
-        if (isRouteError(route.p, message)) markFailed(route, message);
-        return { provider: route.p, ok: false, message: explain(route.p, message) };
+        if (!isBusy(message) && isRouteError(route.p, message)) markFailed(route, message);
+        return { provider: route.p, ok: false, busy: isBusy(message), message: explain(route.p, message) };
       } finally {
         clearTimeout(timer);
       }

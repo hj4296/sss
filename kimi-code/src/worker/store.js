@@ -21,6 +21,7 @@ export async function getSecrets(env) {
   if (!value.moonshot_key && env.MOONSHOT_API_KEY) value.moonshot_key = env.MOONSHOT_API_KEY;
   if (!value.nvidia_key && env.NVIDIA_API_KEY) value.nvidia_key = env.NVIDIA_API_KEY;
   if (!value.openrouter_key && env.OPENROUTER_API_KEY) value.openrouter_key = env.OPENROUTER_API_KEY;
+  if (env.NVIDIA_BASE) value.nvidia_base = env.NVIDIA_BASE; // 시험용 (가짜 서버로 돌릴 때만)
   if (!value.github_token && env.GITHUB_TOKEN) value.github_token = env.GITHUB_TOKEN;
   if (!value.github_repo && env.GITHUB_REPO) value.github_repo = env.GITHUB_REPO;
   secretsCache = { at: Date.now(), value };

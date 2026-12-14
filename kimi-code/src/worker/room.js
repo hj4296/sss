@@ -15,13 +15,13 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { parseToolArgs } from '../shared/args.js';
-import { clip, FILE_TOOLS, runFileTool } from '../shared/filetools.js';
+import { FILE_TOOLS, runFileTool } from '../shared/filetools.js';
 import { estimateCost, findModel } from '../shared/models.js';
 import { humanSize, normalizePath } from '../shared/paths.js';
 import { buildApiMessages, systemPrompt, workspaceNote } from '../shared/prompt.js';
 import { DEVICE_TOOLS, toolsFor } from '../shared/tooldefs.js';
 import { buildConfigured, fetchArtifact, pollBuild, startBuild } from './github.js';
-import { callModel, makeTitle } from './model.js';
+import { callModel, makeTitle, PROVIDER_NAME } from './model.js';
 import { err, json } from './util.js';
 import { fetchUrl, htmlToMarkdown, searchWeb } from './web.js';
 import { entryFromBytes, unzip } from './zip.js';
@@ -54,6 +54,9 @@ const OFFLINE_HINT = (run) =>
   `Do not call run_python, run_javascript or check_html again in this turn. ${
     run.github ? 'You can compile/run the code with build_project instead, or ' : 'Instead, '
   }review the code carefully, and at the end tell the user which checks are still to be run (they can open this chat and ask you to run them).`;
+
+// 연결한 곳이 붐빌 때 다시 하기 전에 기다리는 시간 (모두 합쳐 약 10분)
+const BUSY_WAITS = [10_000, 20_000, 30_000, 45_000, 60_000, 60_000, 90_000, 90_000, 120_000, 120_000];
 
 export class ConvRoom extends DurableObject {
   constructor(ctx, env) {
@@ -193,7 +196,17 @@ export class ConvRoom extends DurableObject {
   publicRun() {
     const r = this.run;
     if (!r) return null;
-    return { id: r.id, phase: r.phase, wait: r.wait || '', steps: r.steps, started: r.started, stepStarted: r.stepStarted, model: r.settings.model, stop: !!r.stop };
+    return {
+      id: r.id,
+      phase: r.phase,
+      wait: r.wait || '',
+      steps: r.steps,
+      started: r.started,
+      stepStarted: r.stepStarted,
+      model: r.settings.model,
+      stop: !!r.stop,
+      busy: r.busy ? { n: r.busy, max: BUSY_WAITS.length, until: r.busyUntil, who: r.busyWho } : null,
+    };
   }
 
   async saveMeta(notify = true) {
@@ -584,6 +597,17 @@ export class ConvRoom extends DurableObject {
       );
     } catch (e) {
       if (run.stop || this.run !== run) return 0;
+      // 연결한 곳이 붐비면 포기하지 않고 조금씩 더 기다렸다 다시 해요 (창을 닫아도 서버가 계속).
+      if (e?.data?.code === 'busy' && (run.busy || 0) < BUSY_WAITS.length) {
+        const wait = BUSY_WAITS[run.busy || 0];
+        run.busy = (run.busy || 0) + 1;
+        run.busyUntil = Date.now() + wait;
+        run.busyWho = PROVIDER_NAME[e.data.busyProvider] || e.data.busyProvider || '';
+        run.steps--; // 다시 하는 건 단계 수에 넣지 않아요.
+        run.wait = 'busy';
+        await this.saveRun();
+        return wait;
+      }
       await this.addMsg({
         id: uid(),
         role: 'assistant',
@@ -596,6 +620,8 @@ export class ConvRoom extends DurableObject {
       return 0;
     }
     if (run.stop || this.run !== run) return 0;
+    run.busy = 0;
+    run.busyUntil = 0;
 
     const msg = {
       id: uid(),
@@ -724,9 +750,13 @@ export class ConvRoom extends DurableObject {
       text = md.text;
       title = md.title;
     }
+    const PAGE = 25_000;
+    const start = clamp(Math.floor(Number(args.offset) || 0), 0, Math.max(0, text.length - 1));
+    const part = text.slice(start, start + PAGE);
+    const more = start + PAGE < text.length ? `\n\n…(showing characters ${start}-${start + part.length} of ${text.length}. Call fetch_url again with offset=${start + part.length} to read more)` : '';
     return {
       ok: res.status < 400,
-      content: `URL: ${res.url}\nStatus: ${res.status}\n${title ? `Title: ${title}\n` : ''}${res.truncated ? '(3MB 넘어서 앞부분만)\n' : ''}\n${clip(text, 40000)}`,
+      content: `URL: ${res.url}\nStatus: ${res.status}\n${title ? `Title: ${title}\n` : ''}${res.truncated ? '(3MB 넘어서 앞부분만)\n' : ''}\n${part}${more}`,
       summary: `${res.status} · ${title || res.url}`.slice(0, 80),
     };
   }

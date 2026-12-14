@@ -82,10 +82,11 @@ export const TOOL_DEFS = {
   ),
   fetch_url: fn(
     'fetch_url',
-    'Fetch a web page or file over HTTP(S) and return its text (HTML is converted to readable Markdown). Use it to read documentation, check latest library/mod versions (e.g. https://meta.fabricmc.net/v2/versions), or read raw files.',
+    'Fetch a web page or file over HTTP(S) and return its text (HTML is converted to readable Markdown), up to 25000 characters per call. Use it to read documentation, check latest library/mod versions (e.g. https://meta.fabricmc.net/v2/versions), or read raw files. Fetch only the pages you really need: every result stays in the conversation and makes later steps slower.',
     {
       url: { type: 'string' },
       raw: { type: 'boolean', description: 'Return raw text instead of converting HTML (for JSON/code/XML)' },
+      offset: { type: 'integer', description: 'Character offset to continue reading a long page (from the previous result)' },
     },
     ['url'],
   ),

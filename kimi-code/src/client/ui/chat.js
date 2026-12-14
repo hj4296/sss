@@ -100,7 +100,7 @@ export class ChatView {
   /** 서버가 일하는 중이면 맨 아래에 "생각 중… 경과 시간"을 보여 줍니다. */
   setRun(run) {
     this.run = run;
-    const show = !!run && (run.wait === 'model' || run.stop);
+    const show = !!run && (run.wait === 'model' || run.wait === 'busy' || run.stop);
     if (!show) {
       this.pendingEl?.remove();
       this.pendingEl = null;
@@ -118,7 +118,13 @@ export class ChatView {
       const r = this.run;
       if (!r || !this.pendingLabel) return;
       const ms = Math.max(0, Date.now() - (r.stepStarted || r.started || Date.now()));
-      this.pendingLabel.textContent = r.stop ? '멈추는 중…' : `생각 중… ${fmtDuration(ms)}`;
+      const b = r.busy;
+      if (r.stop) this.pendingLabel.textContent = '멈추는 중…';
+      else if (b && r.wait === 'busy') {
+        const left = Math.max(0, Math.ceil((b.until - Date.now()) / 1000));
+        this.pendingLabel.textContent = `${b.who || '연결한 곳'} 서버가 붐벼서 기다리는 중… ${left}초 뒤 다시 해요 (${b.n}/${b.max}) · 창을 닫아도 서버가 계속해요`;
+      } else if (b) this.pendingLabel.textContent = `다시 해 보는 중… ${fmtDuration(ms)} (${b.n}/${b.max})`;
+      else this.pendingLabel.textContent = `생각 중… ${fmtDuration(ms)}`;
     };
     tick();
     if (!this.pendingTimer) this.pendingTimer = setInterval(tick, 1000);
@@ -246,7 +252,16 @@ export class ChatView {
   errorBox(m) {
     const d = m.errorData || {};
     const box = h('div.error-box', h('div.error-title', icon('alert', 16), m.error));
-    if (d.code === 'kimi_unavailable' && d.problems?.length) {
+    if (d.code === 'busy') {
+      if (d.problems?.length) box.appendChild(h('ul.problems', d.problems.map((p) => h('li', h('b', PROVIDER_LABEL[p.provider] || p.provider), ' — ', p.message))));
+      box.appendChild(
+        h(
+          'div.error-help',
+          h('p', '무료 서버에 사람이 몰려서 10분 넘게 기다렸는데도 자리가 나지 않았어요. 보통 조금 뒤에 다시 하면 돼요.'),
+          h('p', '자주 이러면 설정에서 문샷 열쇠(유료, 가장 빠름)를 같이 넣어 두세요. 그러면 붐빌 때 문샷을 먼저 써요.'),
+        ),
+      );
+    } else if (d.code === 'kimi_unavailable' && d.problems?.length) {
       box.appendChild(h('ul.problems', d.problems.map((p) => h('li', h('b', PROVIDER_LABEL[p.provider] || p.provider), ' — ', p.message))));
       box.appendChild(
         h(
@@ -265,7 +280,7 @@ export class ChatView {
       h(
         'div.error-actions',
         h('button.btn.sm', { type: 'button', onclick: () => this.cb.onRetry() }, icon('refresh', 14), '다시 시도'),
-        d.code === 'kimi_unavailable' || d.code === 'model_error'
+        d.code === 'kimi_unavailable' || d.code === 'model_error' || d.code === 'busy'
           ? h('button.btn.sm', { type: 'button', onclick: () => this.cb.onUseModel('@cf/qwen/qwen3.8-27b') }, '무료 모델(큐웬)로 다시')
           : null,
         d.code === 'kimi_unavailable' ? h('button.btn.sm.primary', { type: 'button', onclick: () => this.cb.onOpenSettings() }, icon('settings', 14), '설정 열기') : null,

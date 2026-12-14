@@ -74,10 +74,23 @@ export function buildApiMessages(conv, model, sys, { budgetTokens } = {}) {
   const budget = budgetTokens || Math.min(model.ctx * 0.6, 300_000);
   const compact = total > Math.min(budget * 0.5, 80_000);
 
+  // 지금 부탁(마지막 사용자 메시지 뒤)도 단계가 쌓여 너무 커지면, 오래된 단계의 큰 결과를 줄여요.
+  // 줄이는 경계는 5단계마다만 움직여서, 그 사이에는 보내는 앞부분이 같게 유지돼요 (캐시가 잘 맞게).
+  const stepOf = new Map();
+  let turnTokens = 0;
+  let steps = 0;
+  for (let i = lastUser + 1; i < msgs.length; i++) {
+    const m = msgs[i];
+    turnTokens += estimate(m.content) + (m.tool_calls ? estimate(JSON.stringify(m.tool_calls)) : 0);
+    if (m.role === 'assistant') stepOf.set(i, steps++);
+  }
+  const cut = turnTokens > 40_000 ? Math.max(0, Math.floor((steps - 3) / 5) * 5) : 0;
+
   const out = [{ role: 'system', content: sys }];
   for (let i = 0; i < msgs.length; i++) {
     const m = msgs[i];
-    const old = compact && i < lastUser;
+    const earlier = compact && i < lastUser;
+    const old = earlier || (i > lastUser && stepOf.has(i) && stepOf.get(i) < cut);
     if (m.role === 'user') {
       let text = m.content || '';
       if (m.ctx) text += '\n\n' + m.ctx;
@@ -109,7 +122,7 @@ export function buildApiMessages(conv, model, sys, { budgetTokens } = {}) {
           return { id: tc.id, type: 'function', function: { name: tc.function.name, arguments: args } };
         });
       }
-      if (model.kimi && m.reasoning && !(old && compact)) a.reasoning_content = m.reasoning;
+      if (model.kimi && m.reasoning && !earlier) a.reasoning_content = m.reasoning;
       out.push(a);
       // 도구 결과 짝 맞추기
       if (m.tool_calls?.length) {
@@ -122,7 +135,8 @@ export function buildApiMessages(conv, model, sys, { budgetTokens } = {}) {
         for (const tc of m.tool_calls) {
           const r = results.find((x) => x.tool_call_id === tc.id);
           let content = r ? r.content : '(실행되지 않았어요: 사용자가 멈췄거나 오류가 났어요)';
-          if (old && content.length > 3000) content = content.slice(0, 1500) + '\n…(이전 결과 생략)…\n' + content.slice(-800);
+          if (old && content.length > 3000)
+            content = content.slice(0, 1500) + '\n…(오래된 결과라 줄였어요. 다시 필요하면 다시 읽어 주세요)…\n' + content.slice(-800);
           out.push({ role: 'tool', tool_call_id: tc.id, content });
         }
         // 짝이 없는 도구 결과는 건너뜁니다 (위에서 호출 순서대로만 넣음).

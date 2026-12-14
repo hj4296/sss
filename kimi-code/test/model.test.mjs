@@ -145,3 +145,19 @@ test('자동: 문샷 열쇠가 있으면 문샷을 먼저 씀', async () => {
   assert.equal(r.provider, 'moonshot');
   assert.equal(calls[0].url, 'https://api.moonshot.ai/v1/chat/completions');
 });
+
+test('붐빔(503)이 계속되면 busy 로 알려 주고, 제목은 엔비디아 이유', async () => {
+  const env = await useEnv({ nvidia_key: 'nvapi-test' });
+  const body = '{"message":"router policy class \\"default\\" queue max_wait_ms limit reached (current=15000, limit=15000)","type":"Overloaded","code":503}';
+  mockFetch(() => new Response(body, { status: 503 }));
+  await assert.rejects(
+    () => callModel(env, { model: 'kimi-k3.1-pro', messages: history }),
+    (e) => {
+      assert.equal(e.data.code, 'busy');
+      assert.equal(e.data.busyProvider, 'nvidia');
+      assert.match(e.message, /^엔비디아: .*대기열이 꽉 찼어요/);
+      assert.equal(calls.length, 2, '안에서는 한 번만 다시 해요');
+      return true;
+    },
+  );
+});
