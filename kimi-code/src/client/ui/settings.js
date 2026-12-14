@@ -197,11 +197,12 @@ export function openSettings({ onLogout, initialTab = 'models', focusProvider = 
     toggle('webTools', '웹 읽기·검색 허용', '최신 버전 확인, 문서 읽기에 써요.'),
     toggle('enterToSend', 'Enter 로 보내기', '끄면 Ctrl+Enter 로 보내요.'),
     toggle('autoTitle', '대화 제목 자동으로 짓기'),
+    toggle('fallback', '한도에 걸리거나 붐비면 다른 무료 모델로 넘어가기', '고른 모델을 못 쓰게 되면 기다리지 않고, 열쇠를 넣은 무료 연결처의 코딩 잘하는 모델로 바로 이어서 해요.'),
     field('한 번에 쓸 수 있는 최대 단계 수', steps, '도구를 쓰고 다시 생각하는 횟수의 상한이에요.'),
     h(
       'p.help',
       '생각 정도는 입력창 아래에서 모델마다 고를 수 있어요. 키미는 ',
-      MODELS[0].reasoning.map((r) => REASONING_LABEL[r]).join(' / '),
+      findModel('kimi-k3.1-pro').reasoning.map((r) => REASONING_LABEL[r]).join(' / '),
       ' 중에서 고르고, 코딩은 "최대"가 가장 정확해요.',
     ),
   );
@@ -219,20 +220,22 @@ export function openSettings({ onLogout, initialTab = 'models', focusProvider = 
 
   // ── 깃허브 빌드 ──
   const ghToken = h('input.input', { type: 'password', placeholder: s.github?.configured ? `저장됨: ${s.github.masked}` : 'github_pat_… 또는 ghp_…', autocomplete: 'off' });
-  const ghRepo = h('input.input', { value: s.github?.repo || '', placeholder: '내아이디/kimi-builds' });
+  const ghRepo = h('input.input', { value: s.github?.repo || '', placeholder: '비우면 내아이디/kimi-builds 를 자동으로 만들어요' });
   const ghStatus = h('div.status-box');
   const saveGh = async (clear = false) => {
-    const body = { github_repo: clear ? null : ghRepo.value.trim() };
+    const body = { github_repo: clear ? null : ghRepo.value.trim() || null };
     if (clear) body.github_token = null;
     else if (ghToken.value.trim()) body.github_token = ghToken.value.trim();
     try {
       await api('settings', { method: 'PUT', body });
       await loadSettings();
       ghToken.value = '';
-      if (!clear && state.settings.github.configured && state.settings.github.repo) {
+      if (!clear && state.settings.github.configured) {
         ghStatus.replaceChildren(h('div.muted', h('span.spinner'), ' 저장소와 빌드 설정을 준비하는 중…'));
         const r = await api('build/setup', { method: 'POST' });
-        ghStatus.replaceChildren(h('div.status-row.ok', h('b', '✅ 준비 완료'), h('span', `${r.repo || state.settings.github.repo} (${r.private === false ? '공개' : '비공개'} 저장소)`)));
+        ghStatus.replaceChildren(
+          h('div.status-row.ok', h('b', '✅ 준비 완료'), h('span', `${r.repo || state.settings.github.repo} (${r.private === false ? '공개' : '비공개'} 저장소) · 이제 "jar 로 빌드해 줘"라고 하면 돼요`)),
+        );
       } else {
         toast(clear ? '지웠어요.' : '저장했어요.', 'ok');
       }
@@ -240,19 +243,20 @@ export function openSettings({ onLogout, initialTab = 'models', focusProvider = 
       ghStatus.replaceChildren(h('div.error-text', e.message));
     }
   };
+  const TOKEN_URL = 'https://github.com/settings/tokens/new?scopes=repo,workflow&description=kimi-code-build';
   const github = section(
     'github',
-    '깃허브 빌드 (마인크래프트 모드 jar 만들기)',
-    h('p.help', '설정하면 인공지능이 build_project 도구로 깃허브 액션에서 진짜로 빌드하고, 만들어진 jar 를 작업 공간에 넣어 줘요. 오류가 나면 로그를 보고 스스로 고쳐요. 개인 계정은 비공개 저장소도 한 달 2000분 무료예요.'),
+    '깃허브 빌드 (jar 등 진짜 빌드)',
     h(
-      'details.guide',
-      h('summary', '토큰 만드는 법'),
-      h(
-        'ol',
-        h('li', 'github.com → 오른쪽 위 프로필 → Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)'),
-        h('li', '권한(scope)에서 ', h('b', 'repo'), ' 와 ', h('b', 'workflow'), ' 를 체크하고 만들기'),
-        h('li', '토큰을 아래에 붙여 넣고, 저장소 이름(예: 내아이디/kimi-builds)을 적고 저장 → 없으면 비공개로 자동으로 만들어요'),
-      ),
+      'p.help',
+      '인공지능은 마인크래프트 모드 같은 자바 프로젝트를 직접 컴파일할 기계가 없어서, 깃허브의 무료 빌드 기계(깃허브 액션)를 빌려 써요. 토큰을 한 번만 넣으면 인공지능이 직접 빌드하고, 오류가 나면 로그를 보고 스스로 고친 뒤, 만들어진 jar 를 작업 공간에 넣어 줘요.',
+    ),
+    h('p.help', '빌드 기계에는 자바(8~25), 그래들, 메이븐, 노드, 파이썬, 고, 러스트, 닷넷, C/C++ 도구가 다 있어요. 개인 계정은 비공개 저장소도 한 달 2000분 무료예요.'),
+    h(
+      'ol.prov-steps',
+      h('li', h('a', { href: TOKEN_URL, target: '_blank', rel: 'noopener' }, h('b', '여기를 눌러 깃허브 토큰 만들기 페이지 열기')), ' (깃허브에 로그인해 있어야 해요). 필요한 권한 ', h('b', 'repo'), ' 와 ', h('b', 'workflow'), ' 가 미리 체크돼 있어요.'),
+      h('li', '맨 아래 ', h('b', 'Generate token'), ' 을 누르고, 나온 ', h('code', 'ghp_'), ' 로 시작하는 토큰을 바로 복사해요 (창을 닫으면 다시 못 봐요).'),
+      h('li', '아래 칸에 붙여 넣고 ', h('b', '저장하고 준비'), ' 를 눌러요. 빌드용 비공개 저장소는 자동으로 만들어져요.'),
     ),
     field('깃허브 토큰', ghToken),
     field('빌드용 저장소', ghRepo),

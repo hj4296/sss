@@ -45,12 +45,14 @@ function normalize(p, raw) {
 }
 
 function sortModels(list) {
-  return list.sort((a, b) => (b.recommended - a.recommended) || (b.free - a.free) || a.name.localeCompare(b.name));
+  return list.sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999) || (b.free - a.free) || a.name.localeCompare(b.name));
 }
 
 async function fetchProvider(cfg) {
   const res = await fetch(cfg.base + '/models', { headers: cfg.headers, signal: AbortSignal.timeout(15_000) });
   const text = await res.text();
+  // 모델 목록 주소가 없는 곳은 미리 적어 둔 목록을 써요.
+  if (!res.ok && cfg.fallbackModels && (res.status === 404 || res.status === 405)) return sortModels(cfg.fallbackModels.map((id) => normalize(cfg.id, { id })).filter(Boolean));
   if (!res.ok) throw new Error(`${res.status} ${text.slice(0, 200)}`);
   let data;
   try {
@@ -107,9 +109,10 @@ export async function handleModels(request, env) {
   const secrets = await getSecrets(env);
   const groups = [];
 
+  groups.push({ id: 'auto', name: '자동', ready: true, models: MODELS.filter((m) => m.auto) });
   groups.push({ id: 'kimi', name: '키미 K3.1 프로', ready: true, models: MODELS.filter((m) => m.kimi) });
 
-  const cfModels = MODELS.filter((m) => !m.kimi);
+  const cfModels = MODELS.filter((m) => !m.kimi && !m.auto);
   try {
     const more = await cached(env, 'cache:models:workers', refresh === 'all' || refresh === 'workers', () => workersModels(env));
     groups.push({ id: 'workers', name: '클라우드플레어', free: 'free', ready: true, models: [...cfModels, ...more.models], at: more.at });
@@ -134,7 +137,7 @@ export async function handleModels(request, env) {
     }),
   );
   // 연결처 순서는 목록 순서대로
-  const order = ['kimi', 'workers', ...PROVIDERS.map((p) => p.id)];
+  const order = ['auto', 'kimi', 'workers', ...PROVIDERS.map((p) => p.id)];
   groups.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
   return json({ groups });
 }

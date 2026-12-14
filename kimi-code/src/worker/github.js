@@ -11,8 +11,10 @@ import { getSecrets } from './store.js';
 import { err, json } from './util.js';
 
 const WORKFLOW_PATH = '.github/workflows/kimi-build.yml';
-const WORKFLOW_VERSION = 'kimi-build v1';
+const WORKFLOW_VERSION = 'kimi-build v2';
 
+// 우분투 빌드 기계에 이미 깔려 있는 것: 자바(8/11/17/21/25), 그래들, 메이븐, 앤트, 노드, 파이썬, 고, 러스트, 닷넷,
+// gcc/clang/cmake/make, PHP, 루비 등. 자바·그래들·노드·파이썬은 판을 골라 새로 깔 수도 있어요.
 export const WORKFLOW_YAML = `# ${WORKFLOW_VERSION} — 키미 코딩 작업실이 자동으로 만든 빌드 워크플로입니다.
 name: kimi-build
 run-name: kimi-build \${{ inputs.build_id }}
@@ -31,15 +33,23 @@ on:
         required: false
         default: .
       java:
-        description: 자바 판
+        description: 자바 판 (비우면 기본 설치본)
         required: false
         default: '21'
       gradle:
         description: 그래들 판 (비우면 프로젝트 래퍼 또는 기본 설치본)
         required: false
         default: ''
+      node:
+        description: 노드 판 (비우면 기본 설치본)
+        required: false
+        default: ''
+      python:
+        description: 파이썬 판 (비우면 기본 설치본)
+        required: false
+        default: ''
       artifacts:
-        description: 결과물 경로 (글롭)
+        description: 결과물 경로 (글롭, 쉼표로 여러 개)
         required: false
         default: build/libs/*.jar
 permissions:
@@ -51,6 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
+        if: \${{ inputs.java != '' }}
         with:
           distribution: temurin
           java-version: \${{ inputs.java }}
@@ -58,6 +69,14 @@ jobs:
         with:
           gradle-version: \${{ inputs.gradle }}
           cache-disabled: true
+      - uses: actions/setup-node@v5
+        if: \${{ inputs.node != '' }}
+        with:
+          node-version: \${{ inputs.node }}
+      - uses: actions/setup-python@v6
+        if: \${{ inputs.python != '' }}
+        with:
+          python-version: \${{ inputs.python }}
       - name: Build
         shell: bash
         working-directory: \${{ inputs.workdir }}
@@ -65,12 +84,30 @@ jobs:
           CMD: \${{ inputs.command }}
         run: |
           if [ -f gradlew ]; then chmod +x gradlew; fi
+          if [ -f mvnw ]; then chmod +x mvnw; fi
           echo "▶ $CMD"
           bash -c "$CMD"
+      - name: Collect outputs
+        shell: bash
+        working-directory: \${{ inputs.workdir }}
+        env:
+          ARTS: \${{ inputs.artifacts }}
+        run: |
+          shopt -s globstar nullglob
+          mkdir -p "$GITHUB_WORKSPACE/_kimi_out"
+          IFS=',' read -ra PATS <<< "$ARTS"
+          for p in "\${PATS[@]}"; do
+            p="$(echo "$p" | xargs)"
+            [ -z "$p" ] && continue
+            for f in $p; do
+              if [ -f "$f" ]; then cp --parents "$f" "$GITHUB_WORKSPACE/_kimi_out/"; fi
+            done
+          done
+          echo "결과물:"; (cd "$GITHUB_WORKSPACE/_kimi_out" && find . -type f | head -100)
       - uses: actions/upload-artifact@v5
         with:
           name: output
-          path: \${{ inputs.workdir }}/\${{ inputs.artifacts }}
+          path: _kimi_out/
           if-no-files-found: warn
           retention-days: 3
 `;
@@ -115,10 +152,31 @@ function b64utf8(text) {
   return btoa(s);
 }
 
-async function config(env) {
+async function config(env, strict = false) {
   const s = await getSecrets(env);
-  if (!s.github_token || !s.github_repo) return null;
-  return { token: s.github_token, repo: s.github_repo, api: gh(s.github_token) };
+  if (!s.github_token) return null;
+  const api = gh(s.github_token);
+  let repo = s.github_repo;
+  if (!repo) {
+    // 저장소를 비워 두면 토큰 주인의 "kimi-builds" 저장소를 써요 (없으면 비공개로 만들어요).
+    const key = 'cfg:github_default_repo';
+    const tail = s.github_token.slice(-6);
+    const hit = await env.KV.get(key, 'json').catch(() => null);
+    if (hit?.tail === tail) repo = hit.repo;
+    else {
+      let me = null;
+      try {
+        me = await ghJson(await api('/user'));
+      } catch (e) {
+        if (strict) throw new Error(friendly(e));
+        return null;
+      }
+      if (!me?.login) return null;
+      repo = `${me.login}/kimi-builds`;
+      await env.KV.put(key, JSON.stringify({ tail, repo })).catch(() => {});
+    }
+  }
+  return { token: s.github_token, repo, api };
 }
 
 /** 저장소와 워크플로 파일을 준비합니다. */
@@ -183,8 +241,8 @@ export async function buildConfigured(env) {
 }
 
 async function needConfig(env) {
-  const cfg = await config(env);
-  if (!cfg) throw new Error('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰과 저장소를 넣어 주세요.');
+  const cfg = await config(env, true);
+  if (!cfg) throw new Error('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰을 넣어 주세요.');
   return cfg;
 }
 
@@ -223,9 +281,11 @@ export async function startBuild(env, files, opts = {}) {
       build_id: id,
       command: String(opts.command || 'gradle build').slice(0, 1000),
       workdir: String(opts.workdir || '.').replace(/\.\./g, '') || '.',
-      java: String(opts.java || '21'),
-      gradle: String(opts.gradle || ''),
-      artifacts: String(opts.artifacts || 'build/libs/*.jar'),
+      java: String(opts.java ?? '21').replace(/[^\w.]/g, '').slice(0, 10),
+      gradle: String(opts.gradle || '').replace(/[^\w.-]/g, '').slice(0, 20),
+      node: String(opts.node || '').replace(/[^\w.]/g, '').slice(0, 10),
+      python: String(opts.python || '').replace(/[^\w.]/g, '').slice(0, 10),
+      artifacts: String(opts.artifacts || 'build/libs/*.jar').slice(0, 500),
     };
     const d = await cfg.api(`/repos/${cfg.repo}/actions/workflows/kimi-build.yml/dispatches`, { method: 'POST', body: JSON.stringify({ ref: branch, inputs }) });
     if (!d.ok && d.status !== 204) await ghJson(d);
@@ -288,8 +348,13 @@ export async function fetchArtifact(env, artifactId) {
 
 /** 설정 화면의 "준비" 단추 */
 export async function handleBuild(request, env, url) {
-  const cfg = await config(env);
-  if (!cfg) return err('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰과 저장소를 넣어 주세요.', 400, { code: 'not_configured' });
+  let cfg;
+  try {
+    cfg = await config(env, true);
+  } catch (e) {
+    return err(e.message, 400);
+  }
+  if (!cfg) return err('깃허브 빌드가 설정되지 않았어요. 설정 → 깃허브 빌드에서 토큰을 넣어 주세요.', 400, { code: 'not_configured' });
   if (url.pathname === '/api/build/setup' && request.method === 'POST') {
     try {
       return json(await ensureSetup(env, cfg, true));

@@ -14,6 +14,7 @@ export const DEFAULT_PREFS = {
   theme: 'dark',
   enterToSend: true,
   autoTitle: true,
+  fallback: true, // 한도에 걸리거나 붐비면 다른 무료 모델로 넘어가기
 };
 
 export const state = {

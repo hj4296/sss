@@ -309,6 +309,7 @@ export function runSettings(conv) {
     maxSteps: Number(p.maxSteps) || 60,
     customInstructions: p.customInstructions || '',
     autoTitle: p.autoTitle !== false,
+    fallback: p.fallback !== false,
   };
 }
 

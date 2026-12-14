@@ -98,7 +98,8 @@ test('모델 목록: 열쇠 있는 곳만 불러오고, 채팅 모델만 남기�
   const res = await handleModels(new Request('https://x/api/models'), env);
   const { groups } = await res.json();
   const by = Object.fromEntries(groups.map((g) => [g.id, g]));
-  assert.equal(groups[0].id, 'kimi');
+  assert.equal(groups[0].id, 'auto');
+  assert.equal(groups[1].id, 'kimi');
   assert.ok(by.workers.models.some((m) => m.id === '@cf/meta/llama-4-scout-17b-16e-instruct'));
   assert.ok(!by.workers.models.some((m) => m.id === '@cf/baai/bge-m3'));
   assert.deepEqual(
@@ -196,4 +197,51 @@ test('도구 글로 바꾸기: 같은 쪽 말은 합쳐요', () => {
     out.map((m) => m.role),
     ['system', 'user', 'assistant', 'user'],
   );
+});
+
+test('무료 자동: 열쇠 있는 무료 연결처의 코딩 잘하는 모델 순서, 실패하면 다음 곳', async () => {
+  const env = await useEnv({ nvidia_key: 'nvapi-t', groq_key: 'gsk_t', openai_key: 'sk-paid' });
+  // 그로크 목록은 기억해 둔 것을 써요
+  await env.KV.put(
+    'cache:models:groq',
+    JSON.stringify({ at: Date.now(), models: [describeModel('groq', 'llama-3.1-8b-instant'), describeModel('groq', 'openai/gpt-oss-120b'), describeModel('groq', 'qwen/qwen3.8-27b')] }),
+  );
+  const { autoRoutes } = await import('../src/worker/model.js');
+  const routes = await autoRoutes(env, { nvidia_key: 'nvapi-t', groq_key: 'gsk_t', openai_key: 'sk-paid' });
+  const ids = routes.map((r) => `${r.p}:${r.id}`);
+  assert.equal(ids[0], 'nvidia:moonshotai/kimi-k3.1-pro');
+  assert.ok(ids.includes('groq:openai/gpt-oss-120b'));
+  assert.ok(!ids.some((x) => x.startsWith('openai:')), '유료 연결처는 넣지 않아요');
+  assert.ok(!ids.includes('groq:llama-3.1-8b-instant'), '코딩 순위에 없는 작은 모델은 빼요');
+  assert.equal(ids.at(-1), 'workers:@cf/qwen/qwen3.8-27b');
+
+  // 엔비디아는 한도(429), 다음 엔비디아 모델은 붐빔, 그로크는 성공
+  mockFetch((n, body, url) => {
+    if (url.includes('nvidia')) return new Response('{"error":"rate limit"}', { status: n === 1 ? 429 : 503 });
+    return okAnswer();
+  });
+  const r = await callModel(env, { model: 'auto-free', messages: msgs, tools, max_tokens: 4000 });
+  assert.equal(r.provider, 'groq');
+  assert.equal(r.content, '좋아요');
+});
+
+test('대신 쓰기: 고른 모델이 한도에 걸리면 무료 자동 길로 이어서 해요', async () => {
+  const env = await useEnv({ openrouter_key: 'sk-or', groq_key: 'gsk_t' });
+  mockFetch((n, body, url) => {
+    if (url.includes('openrouter')) return new Response('{"error":"Rate limit exceeded: free-models-per-day"}', { status: 429 });
+    return okAnswer();
+  });
+  const r = await callModel(env, { model: 'openrouter::qwen/qwen3-coder:free', messages: msgs, max_tokens: 4000, fallback: true });
+  assert.equal(r.provider, 'groq');
+  assert.equal(r.fallback.from, 'openrouter::qwen/qwen3-coder:free');
+  // 끄면 넘어가지 않아요
+  mockFetch((n, body, url) => (url.includes('openrouter') ? new Response('{"error":"Rate limit exceeded"}', { status: 429 }) : okAnswer()));
+  await assert.rejects(callModel(env, { model: 'openrouter::qwen/qwen3-coder:free', messages: msgs, max_tokens: 4000, fallback: false }));
+});
+
+test('대신 쓰기는 길 문제가 아닌 오류(대화가 너무 김)에는 하지 않아요', async () => {
+  const env = await useEnv({ mistral_key: 'm', groq_key: 'gsk_t' });
+  mockFetch((n, body, url) => (url.includes('mistral') ? new Response('{"error":"context length exceeded: too long"}', { status: 413 }) : okAnswer()));
+  await assert.rejects(callModel(env, { model: 'mistral::devstral-latest', messages: msgs, max_tokens: 4000, fallback: true }), /길이|413/);
+  assert.ok(calls.every((c) => c.url.includes('mistral')));
 });

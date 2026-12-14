@@ -42,10 +42,15 @@ export function buildModelPicker({ current, onPick, onOpenSettings }) {
   const search = h('input.input.mm-search', { type: 'search', placeholder: '모델 찾기 (이름, 회사, "무료", "코딩"…)', spellcheck: false });
   const refreshBtn = h('button.icon-btn', { type: 'button', title: '목록 새로 불러오기' }, icon('refresh', 16));
   const list = h('div.mm-list');
-  const opened = new Set(['kimi']); // 펼친 묶음
+  const opened = new Set(['auto', 'kimi']); // 펼친 묶음
   const pick = (m) => onPick(m);
 
-  const groups = () => state.catalog?.groups || [{ id: 'kimi', name: '키미 K3.1 프로', ready: true, models: MODELS.filter((m) => m.kimi) }, { id: 'workers', name: '클라우드플레어', free: 'free', ready: true, models: MODELS.filter((m) => !m.kimi) }];
+  const groups = () =>
+    state.catalog?.groups || [
+      { id: 'auto', name: '자동', ready: true, models: MODELS.filter((m) => m.auto) },
+      { id: 'kimi', name: '키미 K3.1 프로', ready: true, models: MODELS.filter((m) => m.kimi) },
+      { id: 'workers', name: '클라우드플레어', free: 'free', ready: true, models: MODELS.filter((m) => !m.kimi && !m.auto) },
+    ];
 
   // 지금 고른 모델이 든 묶음은 펼쳐 둡니다.
   for (const g of groups()) if (g.models.some((m) => m.id === current)) opened.add(g.id);
@@ -61,10 +66,13 @@ export function buildModelPicker({ current, onPick, onOpenSettings }) {
       for (const g of groups()) {
         if (!g.ready) continue;
         // 키미는 맨 위 키미 묶음으로 쓰면 되니, 다른 곳의 키미는 추천에서 빼요.
-        for (const m of g.models) if (m.kimi || (m.recommended && !(m.dynamic && /kimi-k3/i.test(m.id)))) rec.push(m);
+        for (const m of g.models) if (m.auto || m.kimi || (m.recommended && !(m.dynamic && /kimi-k3/i.test(m.id)))) rec.push(m);
       }
       const seen = new Set();
-      const top = rec.filter((m) => !seen.has(m.id) && seen.add(m.id)).slice(0, 14);
+      // 자동·키미 먼저, 나머지는 코딩 실력 순, 같으면 무료 먼저
+      const pin = (m) => (m.auto ? 0 : m.kimi ? 1 : 2);
+      rec.sort((a, b) => pin(a) - pin(b) || (a.rank ?? 999) - (b.rank ?? 999) || (b.free ? 1 : 0) - (a.free ? 1 : 0));
+      const top = rec.filter((m) => !seen.has(m.id) && seen.add(m.id)).slice(0, 16);
       out.push(h('div.mm-head', h('b', '코딩 추천'), h('span.muted.sm', '바로 쓸 수 있는 것 중에서')), ...top.map((m) => modelItem(m, current, pick)));
     }
 

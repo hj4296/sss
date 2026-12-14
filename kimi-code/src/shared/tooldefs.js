@@ -98,12 +98,18 @@ export const TOOL_DEFS = {
   ),
   build_project: fn(
     'build_project',
-    'Run a REAL build on a fresh Linux machine (GitHub Actions: Ubuntu, JDK via setup-java, Gradle, Node.js, Python preinstalled) using all workspace files, and return the build log. Build outputs matching `artifacts` are downloaded into the workspace under build-output/. Takes 1-6 minutes. Use for Minecraft mods (Fabric/Forge/NeoForge Gradle projects), Java/Kotlin, or any project you need to compile. If it fails, read the log, fix the code and build again.',
+    'Run a REAL build on a fresh Ubuntu machine (GitHub Actions) with all workspace files, and return the build log. Preinstalled: JDK (any version via java_version: 8/11/17/21/25), Gradle (any version via gradle_version), Maven (mvn), Ant, Node.js + npm/yarn/pnpm, Python + pip, Go, Rust (cargo), .NET (dotnet), gcc/clang/cmake/make, PHP, Ruby. Build outputs matching `artifacts` are downloaded into the workspace under build-output/. Takes 1-6 minutes. Use it for Minecraft mods (Fabric/Forge/NeoForge Gradle projects), plugins (Paper/Spigot with Gradle or Maven), Java/Kotlin, C/C++, Rust, Go, .NET, or any project you need to compile. If it fails, read the log, fix the code and build again.',
     {
-      command: { type: 'string', description: 'Shell command, e.g. "gradle build --no-daemon" or "./gradlew build" (only if gradle-wrapper.jar exists) or "npm ci && npm run build"' },
-      java_version: { type: 'string', description: 'JDK version, e.g. "21" (MC 1.20.5-1.21.x) or "25" (MC 26.x). Default 21' },
-      gradle_version: { type: 'string', description: 'Gradle version to install, e.g. "9.2.1". Leave empty to use the runner\'s preinstalled Gradle' },
-      artifacts: { type: 'string', description: 'Glob of output files relative to workdir (default "build/libs/*.jar")' },
+      command: {
+        type: 'string',
+        description:
+          'Shell command, e.g. "gradle build --no-daemon", "./gradlew build" (only if gradle-wrapper.jar exists), "mvn -B package", "npm ci && npm run build", "cargo build --release", "cmake -B out && cmake --build out", "dotnet publish -c Release"',
+      },
+      java_version: { type: 'string', description: 'JDK version, e.g. "21" (MC 1.20.5-1.21.x) or "25" (MC 26.x), "17" (MC 1.18-1.20.4), "8" (old Forge). Default 21' },
+      gradle_version: { type: 'string', description: 'Gradle version to install, e.g. "9.2.1". Leave empty to use the project wrapper or the preinstalled Gradle' },
+      node_version: { type: 'string', description: 'Node.js version to install, e.g. "22". Leave empty for the preinstalled one' },
+      python_version: { type: 'string', description: 'Python version to install, e.g. "3.13". Leave empty for the preinstalled one' },
+      artifacts: { type: 'string', description: 'Output files to bring back, glob(s) relative to workdir, comma-separated (default "build/libs/*.jar"; Maven: "target/*.jar")' },
       workdir: { type: 'string', description: 'Subfolder to run in (default ".")' },
     },
     ['command'],

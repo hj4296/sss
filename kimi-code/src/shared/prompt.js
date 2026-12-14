@@ -17,8 +17,8 @@ Today is ${today}.`);
 - run_python executes real CPython (Pyodide) with the workspace as the current directory; files it writes (including binary: PNG, ZIP, JAR...) are saved to the workspace. Use it to test code, generate assets (e.g. pixel-art textures with Pillow), transform data, create archives, etc.
 - run_javascript executes JS in a Web Worker (no DOM). check_html renders a page in the visible preview and returns console errors.${
       githubConfigured
-        ? '\n- build_project runs a real build on a fresh Ubuntu machine with JDK/Gradle/Node/Python and returns the log; outputs (e.g. the mod .jar) are copied into the workspace under build-output/.'
-        : '\n- No remote build machine is configured (no build_project). For Gradle/Java projects you cannot compile here: write the complete project carefully, double-check APIs and versions, and tell the user how to build it (or that they can enable automatic builds in Settings → GitHub build).'
+        ? '\n- build_project runs a real build on a fresh Ubuntu machine (JDK 8-25, Gradle, Maven, Node, Python, Go, Rust, .NET, C/C++) and returns the log; outputs (e.g. the mod .jar) are copied into the workspace under build-output/. Always build Java/Gradle/Maven projects with it before saying they work.'
+        : '\n- No remote build machine is configured (no build_project). run_python/run_javascript CANNOT run Java, Gradle, Maven or any shell command, so never try to build Java projects with them. For Gradle/Java projects: write the complete project carefully, double-check APIs and versions, and at the end tell the user (in their language) that the project was not compiled yet, and that if they open Settings → GitHub build and paste a GitHub token once (one link there opens the token page with the right permissions), you can build the .jar yourself and fix errors automatically. Also tell them they can download the project ZIP and run "gradle build" on their own computer.'
     }
 
 # How you work

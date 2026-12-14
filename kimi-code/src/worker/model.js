@@ -10,7 +10,8 @@
 // 1~3은 흘려 받기로 받아 서버에서 모읍니다 (오래 걸리는 답에서 연결이 끊기지 않게).
 
 import { splitThink } from '../shared/args.js';
-import { parseModelId } from '../shared/catalog.js';
+import { codingRank, parseModelId } from '../shared/catalog.js';
+import { AUTO_FREE } from '../shared/models.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { ChatAccumulator } from '../shared/sse.js';
 import { providerConfig } from './providers.js';
@@ -395,13 +396,56 @@ function missingKey(p) {
   return e;
 }
 
+// 무료 자동: 목록을 아직 못 불러온 곳에서 쓸 모델
+const AUTO_DEFAULTS = {
+  groq: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b'],
+  google: ['gemini-3.8-flash', 'gemini-3.6-flash'],
+  mistral: ['devstral-latest', 'codestral-latest', 'mistral-medium-latest'],
+  zai: ['glm-4.7-flash'],
+  runcrate: ['zai-org/GLM-5.3', 'deepseek-ai/DeepSeek-V4.1-Flash'],
+  vaaya: ['deepseek/deepseek-v4-flash:free', 'openai/gpt-oss-120b:free'],
+  openrouter: ['openrouter/free'],
+  nvidia: ['deepseek-ai/deepseek-v4-pro', 'qwen/qwen3-coder-480b-a35b-instruct'],
+};
+// 클라우드플레어 무료 모델 (하루 무료량이 적어서 맨 뒤에)
+const AUTO_WORKERS = ['@cf/openai/gpt-oss-120b', '@cf/qwen/qwen3.8-27b'];
+const AUTO_PER_PROVIDER = 2;
+
+/** 무료 자동: 열쇠를 넣은 무료 연결처의 코딩 잘하는 모델을 실력 순으로 */
+export async function autoRoutes(env, secrets) {
+  const out = [];
+  if (providerConfig(secrets, 'nvidia')?.ready) out.push({ p: 'nvidia', id: 'moonshotai/kimi-k3.1-pro', kimi: true, rank: codingRank('kimi-k3.1-pro') });
+  const ready = PROVIDERS.filter((p) => (p.free === 'free' || p.free === 'tier') && providerConfig(secrets, p.id)?.ready);
+  await Promise.all(
+    ready.map(async (p) => {
+      const cache = await env.KV.get('cache:models:' + p.id, 'json').catch(() => null);
+      let list = (cache?.models || []).filter((m) => m.free && m.tools !== false).map((m) => m.providerModel);
+      if (!list.length) list = AUTO_DEFAULTS[p.id] || [];
+      const best = list
+        .filter((id) => !/kimi-k3/i.test(id))
+        .map((id) => ({ p: p.id, id, rank: codingRank(id) }))
+        .filter((r) => r.rank < 999 || r.id === 'openrouter/free')
+        .sort((a, b) => a.rank - b.rank)
+        .slice(0, AUTO_PER_PROVIDER);
+      out.push(...best);
+    }),
+  );
+  const order = PROVIDERS.map((p) => p.id);
+  out.sort((a, b) => a.rank - b.rank || order.indexOf(a.p) - order.indexOf(b.p));
+  for (const id of AUTO_WORKERS) out.push({ p: 'workers', id, rank: codingRank(id) });
+  // 최근에 실패한 길은 뒤로
+  return [...out.filter((r) => !recentlyFailed(r)), ...out.filter((r) => recentlyFailed(r))];
+}
+
 /** 쓸 길을 고릅니다. */
 async function pickRoutes(env, model) {
   const secrets = await getSecrets(env);
   const isKimi = model in KIMI_ROUTES;
   const hasKey = (p) => !isOpenAIStyle(p) || providerConfig(secrets, p)?.ready;
   let routes;
-  if (isKimi) {
+  if (model === AUTO_FREE) {
+    routes = (await autoRoutes(env, secrets)).map((r) => ({ ...r, auto: true }));
+  } else if (isKimi) {
     routes = KIMI_ROUTES[model].filter((r) => hasKey(r.p)).map((r) => ({ ...r, kimi: true }));
     const pref = secrets.route_pref || 'auto';
     if (pref !== 'auto') {
@@ -444,6 +488,16 @@ export async function callModel(env, req, signal) {
   const model = String(req.model || 'kimi-k3.1-pro');
   req = { ...req, max_tokens: Math.min(Math.max(Number(req.max_tokens) || 16384, 256), 131072) };
   const { routes, isKimi, secrets } = await pickRoutes(env, model);
+  // 고른 모델이 한도에 걸리거나 붐비면 무료 자동 길을 뒤에 붙여 둡니다 (설정에서 끌 수 있어요).
+  let fallbackAt = -1;
+  if (req.fallback && model !== AUTO_FREE) {
+    const seen = new Set(routes.map((r) => `${r.p}:${r.id}`));
+    const extra = (await autoRoutes(env, secrets)).filter((r) => !seen.has(`${r.p}:${r.id}`));
+    if (extra.length) {
+      fallbackAt = routes.length;
+      routes.push(...extra.map((r) => ({ ...r, auto: true, fallback: true })));
+    }
+  }
 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), MODEL_TIMEOUT);
@@ -451,11 +505,21 @@ export async function callModel(env, req, signal) {
   signal?.addEventListener('abort', onAbort, { once: true });
   const problems = [];
   try {
-    for (const route of routes) {
+    for (let i = 0; i < routes.length; i++) {
+      const route = routes[i];
+      // 고른 모델의 오류가 길 문제가 아니면 대신 쓰지 않아요 (예: 대화가 너무 김).
+      if (i === fallbackAt && problems.length && !problems.every((p) => p.routeProblem)) break;
       try {
-        const out = isOpenAIStyle(route.p) ? await openaiOnce(secrets, route, req, ctrl.signal) : await workersOnce(env, route, req, isKimi, ctrl.signal);
+        const kimiLike = isKimi || !!route.kimi;
+        const out = isOpenAIStyle(route.p) ? await openaiOnce(secrets, route, req, ctrl.signal) : await workersOnce(env, route, req, kimiLike, ctrl.signal);
         failed.delete(`${route.p}:${route.id}`);
-        return { ...(out.parsed || parseCompletion(out.data)), provider: route.p, providerModel: out.id, noTools: !!out.noTools };
+        return {
+          ...(out.parsed || parseCompletion(out.data)),
+          provider: route.p,
+          providerModel: out.id,
+          noTools: !!out.noTools,
+          fallback: route.fallback ? { from: model, reason: problems[0]?.message || '' } : undefined,
+        };
       } catch (e) {
         if (signal?.aborted) throw e;
         if (ctrl.signal.aborted) {
@@ -464,11 +528,17 @@ export async function callModel(env, req, signal) {
           throw t;
         }
         const message = String(e?.message || e);
-        problems.push({ provider: route.p, model: route.id, message: explain(route.p, message), raw: message.slice(0, 300) });
-        if (isBusy(message)) continue; // 붐빔은 다음 길을 써 보고, 기억하지는 않아요.
-        if (isRouteError(route.p, message)) {
-          markFailed(route, message);
+        const busy = isBusy(message);
+        const routeProblem = busy || isRouteError(route.p, message);
+        problems.push({ provider: route.p, model: route.id, message: explain(route.p, message), raw: message.slice(0, 300), routeProblem });
+        if (busy) {
+          // 붐빔은 다음 길을 써 봐요. 자동 길은 잠깐 뒤로 미뤄 둬요.
+          if (route.auto) markFailed(route, message);
           continue;
+        }
+        if (routeProblem || route.auto) {
+          markFailed(route, message);
+          continue; // 자동 길은 어떤 오류든 다음 곳으로 넘어가요.
         }
         break; // 길 문제가 아닌 오류(대화가 너무 김 등)는 바로 알려 줍니다.
       }

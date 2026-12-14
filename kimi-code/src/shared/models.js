@@ -2,9 +2,24 @@
 // price: 100만 토큰당 달러 (입력/출력). 무료 모델은 클라우드플레어 하루 무료량 안에서 공짜.
 // 여기 있는 건 기본으로 늘 보이는 모델이고, 나머지는 연결처에서 불러와요 (catalog.js).
 
-import { describeModel, familyOf, makerOf, parseModelId, prettyName, sizeOf } from './catalog.js';
+import { codingRank, describeModel, familyOf, makerOf, parseModelId, prettyName, sizeOf } from './catalog.js';
+
+export const AUTO_FREE = 'auto-free';
 
 export const MODELS = [
+  {
+    id: AUTO_FREE,
+    name: '무료 자동 (코딩)',
+    maker: '여러 곳',
+    desc: '열쇠를 넣은 무료 연결처 가운데 코딩을 가장 잘하는 모델부터 차례로 써요. 한 곳이 한도에 걸리거나 붐비면 바로 다음 곳으로 넘어가요.',
+    auto: true,
+    free: true,
+    ctx: 131_072,
+    maxOut: 16384,
+    reasoning: ['auto', 'low', 'high'],
+    defaultReasoning: 'auto',
+    badge: '끊김 적음',
+  },
   {
     id: 'kimi-k3.1-pro',
     name: '키미 K3.1 프로',
@@ -101,6 +116,8 @@ export const MODELS = [
   },
 ];
 
+for (const m of MODELS) if (!m.auto) m.rank = codingRank(m.id);
+
 export const REASONING_LABEL = { auto: '생각 기본', off: '생각 끔', low: '낮음', medium: '보통', high: '높음', max: '최대' };
 
 // 불러온 모델 (화면에서 목록을 받으면 채워요)
@@ -134,6 +151,8 @@ export function describeWorkersModel(id, props = {}) {
     maxOut: Math.min(16384, Math.max(2048, Math.floor((props.ctx || 32768) / 4))),
     reasoning,
     defaultReasoning: 'auto',
+    rank: codingRank(id),
+    recommended: !props.paidPlan && codingRank(id) < 18,
     dynamic: true,
   };
 }
@@ -145,7 +164,7 @@ export function findModel(id) {
   const parsed = parseModelId(id);
   if (parsed) return describeModel(parsed.provider, parsed.model);
   if (/^@cf\/[\w.-]+\/[\w.:-]+$/.test(id)) return describeWorkersModel(id);
-  return MODELS[0];
+  return MODELS.find((x) => x.id === 'kimi-k3.1-pro');
 }
 
 /** 대략 값 (원). 환율은 대충 1달러 = 1450원으로 셈합니다. */

@@ -52,6 +52,7 @@ function cleanSettings(s = {}) {
     maxSteps: clamp(Math.round(Number(s.maxSteps) || 60), 1, 300),
     customInstructions: String(s.customInstructions || '').slice(0, 20000),
     autoTitle: s.autoTitle !== false,
+    fallback: s.fallback !== false,
   };
 }
 
@@ -636,7 +637,7 @@ export class ConvRoom extends DurableObject {
     try {
       res = await callModel(
         this.env,
-        { model: model.id, messages, tools: tools.length ? tools : undefined, reasoning: s.reasoning, max_tokens: model.maxOut },
+        { model: model.id, messages, tools: tools.length ? tools : undefined, reasoning: s.reasoning, max_tokens: model.maxOut, fallback: s.fallback },
         this.abort.signal,
       );
     } catch (e) {
@@ -683,6 +684,7 @@ export class ConvRoom extends DurableObject {
       },
     };
     if (res.noTools || !canTools) msg.meta.noTools = true;
+    if (res.fallback) msg.meta.fallback = res.fallback;
     if (!msg.reasoning) delete msg.reasoning;
     if (res.tool_calls.length) msg.tool_calls = res.tool_calls;
     if (res.usage) {
@@ -887,6 +889,8 @@ export class ConvRoom extends DurableObject {
       command: args.command,
       java: args.java_version,
       gradle: args.gradle_version,
+      node: args.node_version,
+      python: args.python_version,
       artifacts: args.artifacts,
       workdir: args.workdir,
     });

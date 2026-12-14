@@ -48,6 +48,8 @@ const MAKERS = [
   [/ai21|jamba/i, 'AI21'],
   [/nous|hermes/i, '노스 리서치'],
   [/thinkingmachines|inkling/i, '싱킹 머신즈'],
+  [/xiaomi|mimo/i, '샤오미'],
+  [/meituan|longcat/i, '메이투안'],
   [/cloudflare/i, '클라우드플레어'],
 ];
 
@@ -101,11 +103,48 @@ const FAMILIES = [
   [/hunyuan/i, '텐센트 훈위안. 범용 모델이에요.', []],
   [/step-/i, '스텝펀. 추론 모델이에요.', ['think']],
   [/inkling/i, '싱킹 머신즈 잉클링. 도구 사용·그림 이해가 좋아요.', ['agent']],
+  [/mimo/i, '샤오미 미모. 코딩·추론이 좋은 공개 모델이에요.', ['code']],
+  [/longcat/i, '메이투안 롱캣. 빠르고 에이전트 작업을 잘해요.', ['agent']],
 ];
 
-// 코딩 추천 (모델 고르기 맨 위 "추천"에 나와요)
-const RECOMMENDED =
-  /kimi-k3|deepseek-v4|deepseek-chat|glm-5|qwen3[.\d-]*coder|qwen3\.8|gpt-oss-120b|nemotron.*ultra|gemini-[\d.]+-pro|gemini-[\d.]+-flash(?!-lite)|claude.*(sonnet|opus)|gpt-5(?!.*nano)|devstral|codestral|minimax-m|grok-code|llama-4-maverick/i;
+// 코딩 실력 순서 (2026년 말 공개 자료 기준, 위가 더 잘함). "무료 자동"과 "코딩 추천"이 이 순서를 써요.
+const CODING_RANK = [
+  /claude.*opus/i,
+  /kimi-k3/i,
+  /gpt-5[\d.]*-?codex|gpt-5[\d.]*(?!.*(mini|nano))/i,
+  /claude.*sonnet/i,
+  /gemini-[\d.]+-pro/i,
+  /deepseek-v4(?!.*flash)/i,
+  /glm-5[\d.]*(?!.*(flash|air))/i,
+  /qwen3[\w.-]*coder[\w.-]*(480|plus)|qwen3-coder(?!.*(flash|30b|small))/i,
+  /minimax-m\d/i,
+  /deepseek-v4.*flash|deepseek-v3|deepseek-chat|deepseek-reasoner/i,
+  /qwen3\.8(?!.*flash)|qwen3\.\d-?(max|plus)/i,
+  /grok-code|grok-[45]/i,
+  /mimo-v\d/i,
+  /glm-5[\d.]*-(flash|air)/i,
+  /devstral|codestral/i,
+  /gpt-oss-120b/i,
+  /nemotron.*(ultra|super)/i,
+  /gemini-[\d.]+-flash(?!-lite)/i,
+  /qwen3[\w.-]*(flash|coder)/i,
+  /claude.*haiku|gpt-5[\d.]*-mini/i,
+  /llama-4-maverick/i,
+  /qwen3\.\d/i,
+  /glm-4\.[67]/i,
+  /gemma-4/i,
+  /gpt-oss-20b/i,
+];
+
+/** 코딩 실력 순위 (작을수록 잘함, 모르면 999) */
+export function codingRank(id) {
+  const s = String(id);
+  for (let i = 0; i < CODING_RANK.length; i++) if (CODING_RANK[i].test(s)) return i;
+  return 999;
+}
+
+// 코딩 추천: 순위 앞쪽 (모델 고르기 맨 위 "추천"에 나와요)
+const RECOMMEND_CUTOFF = 18;
 
 export function familyOf(id) {
   for (const [re, desc, tags] of FAMILIES) if (re.test(id)) return { desc, tags };
@@ -145,7 +184,7 @@ export function describeModel(provider, model, extra = {}) {
   const fam = familyOf(model);
   const maker = makerOf(model) || p.name;
   const size = sizeOf(model);
-  const free = extra.free ?? (p.free === 'free' || p.free === 'tier');
+  const free = extra.free ?? (p.freeModel ? p.freeModel.test(model) : p.free === 'free' || p.free === 'tier');
   const desc = [fam.desc || `${maker} 모델이에요.`, size ? `크기: ${size}.` : ''].filter(Boolean).join(' ');
   return {
     id: provider + SEP + model,
@@ -163,7 +202,8 @@ export function describeModel(provider, model, extra = {}) {
     maxOut: extra.maxOut ? Math.min(extra.maxOut, 32768) : 16384,
     reasoning: ['auto', 'low', 'high'],
     defaultReasoning: 'auto',
-    recommended: RECOMMENDED.test(model),
+    rank: codingRank(model),
+    recommended: codingRank(model) < RECOMMEND_CUTOFF,
     dynamic: true,
   };
 }

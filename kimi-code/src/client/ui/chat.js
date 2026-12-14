@@ -21,6 +21,9 @@ const TOOL_META = {
   build_project: { icon: 'tool', label: '빌드', key: 'command' },
 };
 
+/** 실제로 답한 모델 (자동·대신 쓰기일 때) */
+const usedModel = (meta) => findModel(meta.provider === 'workers' || meta.provider === 'unified' ? meta.providerModel : `${meta.provider}::${meta.providerModel}`);
+
 const PROVIDER_LABEL = {
   ...Object.fromEntries(PROVIDERS.map((p) => [p.id, p.name])),
   moonshot: '문샷 직접',
@@ -254,6 +257,12 @@ export class ChatView {
         h('div.note', '출력 길이 제한에 걸려 잘렸어요. ', h('button.link', { type: 'button', onclick: () => this.cb.onSend('이어서 계속해 줘.') }, '이어서 쓰기')),
       );
     if (m.meta?.empty && !m.error) node.extra.appendChild(h('div.note', '(빈 응답이에요. 다시 생성해 보세요.)'));
+    if (m.meta?.fallback && !m.error) {
+      const used = usedModel(m.meta);
+      node.extra.appendChild(
+        h('div.note', `고른 모델을 지금 못 써서 (${m.meta.fallback.reason || '한도·붐빔'}) 이 단계는 ${used.name} (${PROVIDER_LABEL[m.meta.provider] || m.meta.provider})로 대신 했어요.`),
+      );
+    }
     if (m.meta?.noTools && !m.error)
       node.extra.appendChild(h('div.note', '이 모델은 도구를 못 써서 파일을 직접 만들지 못하고 글로만 답했어요. 파일을 만들어 받으려면 도구를 쓰는 모델(키미 등)로 바꿔 주세요.'));
   }
@@ -272,6 +281,8 @@ export class ChatView {
             : h('p', '급하면 위쪽 모델 이름을 눌러 다른 곳의 모델로 바꿔서 다시 해 보세요.'),
         ),
       );
+    } else if (d.code === 'model_error' && d.problems?.length > 1) {
+      box.appendChild(h('ul.problems', d.problems.slice(0, 12).map((p) => h('li', h('b', PROVIDER_LABEL[p.provider] || p.provider), ' — ', p.message))));
     } else if (d.code === 'kimi_unavailable' && d.problems?.length) {
       box.appendChild(h('ul.problems', d.problems.map((p) => h('li', h('b', PROVIDER_LABEL[p.provider] || p.provider), ' — ', p.message))));
       box.appendChild(
@@ -469,7 +480,9 @@ export class ChatView {
       const model = findModel(m.meta?.model);
       const usd = turn.reduce((n, x) => n + (estimateCost(findModel(x.meta?.model), x.meta?.usage, x.meta?.provider)?.usd || 0), 0);
       const cost = usd > 0 ? { usd, krw: Math.round(usd * 1450) } : null;
-      const via = m.meta?.provider && (model.kimi || (model.dynamic && !model.provider)) ? ` · ${PROVIDER_LABEL[m.meta.provider] || m.meta.provider}` : model.dynamic && model.provider && model.provider !== 'workers' ? ` · ${PROVIDER_LABEL[model.provider] || model.provider}` : '';
+      const via = model.auto && m.meta?.providerModel
+        ? ` → ${usedModel(m.meta).name} (${PROVIDER_LABEL[m.meta.provider] || m.meta.provider})`
+        : m.meta?.provider && (model.kimi || (model.dynamic && !model.provider)) ? ` · ${PROVIDER_LABEL[m.meta.provider] || m.meta.provider}` : model.dynamic && model.provider && model.provider !== 'workers' ? ` · ${PROVIDER_LABEL[model.provider] || model.provider}` : '';
       const bits = [model.name + via];
       if (usage.prompt_tokens || usage.completion_tokens) bits.push(`입력 ${fmtTokens(usage.prompt_tokens)} · 출력 ${fmtTokens(usage.completion_tokens)}`);
       if (cost) bits.push(`약 ${cost.krw.toLocaleString()}원`);
