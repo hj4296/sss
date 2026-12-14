@@ -36,7 +36,12 @@ export function startApp(root, { onLogout }) {
     'aside.sidebar',
     h(
       'div.sb-top',
-      h('div.brand', h('span.brand-logo', 'K'), h('span.brand-name', '키미 코드')),
+      h(
+        'div.brand',
+        h('span.brand-logo', 'K'),
+        h('span.brand-name', '키미 코드'),
+        state.account?.role === 'test' ? h('span.test-badge', { title: '주인의 대화·파일과 완전히 따로인 시험용 공간이에요.' }, '시험용') : null,
+      ),
       h('button.icon-btn', { type: 'button', title: '사이드바 접기', onclick: () => toggleSidebar() }, icon('sidebar', 18)),
     ),
     h('button.new-chat', { type: 'button', onclick: () => startNew() }, icon('plus', 17), '새 대화', h('kbd', 'Ctrl+Shift+O')),

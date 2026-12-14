@@ -222,12 +222,14 @@ export class ConvRoom extends DurableObject {
     if (this.meta) return false;
     const now = Date.now();
     this.meta = { id, title: '새 대화', created: now, updated: now, pinned: false, model: '', usage: { prompt: 0, completion: 0, usd: 0 }, seq: 0 };
+    if (this.space && this.space !== 'owner') this.meta.space = this.space;
     await this.saveMeta(false);
     return true;
   }
 
   indexStub() {
-    return this.env.INDEX.get(this.env.INDEX.idFromName('all'));
+    const space = this.meta?.space;
+    return this.env.INDEX.get(this.env.INDEX.idFromName(space && space !== 'owner' ? 'space:' + space : 'all'));
   }
   async syncIndex() {
     if (!this.meta) return;
@@ -307,6 +309,7 @@ export class ConvRoom extends DurableObject {
     const action = url.pathname.replace(/^\/+/, '');
     const method = request.method;
     const id = request.headers.get('x-conv-id') || '';
+    this.space = request.headers.get('x-space') || 'owner';
     try {
       if (action === 'ws') return this.acceptSocket(request);
       if (action === '' && method === 'GET') return this.snapshot();
@@ -325,6 +328,7 @@ export class ConvRoom extends DurableObject {
       if (key === 'PUT files') return await this.onFiles(id, body);
       if (key === 'PATCH meta') return await this.onMeta(id, body);
       if (key === 'POST exec-result') return this.onExecResult(body);
+      if (key === 'POST import') return await this.onImport(id, body);
       return err('없는 주소예요.', 404);
     } catch (e) {
       console.error('작업실 오류', action, e?.stack || e);
@@ -448,6 +452,39 @@ export class ConvRoom extends DurableObject {
     await this.ctx.storage.setAlarm(now);
     await this.syncIndex();
     return json({ ok: true, run: this.publicRun() });
+  }
+
+  /** 예전 저장소의 대화를 그대로 들여옵니다 (이미 있으면 건너뜀). */
+  async onImport(id, conv) {
+    if (this.meta) return json({ ok: true, skipped: true });
+    await this.ensureMeta(id);
+    const m = this.meta;
+    m.title = String(conv.title || '새 대화').slice(0, 120);
+    m.created = Number(conv.created) || m.created;
+    m.pinned = !!conv.pinned;
+    m.model = String(conv.model || '');
+    if (conv.usage && typeof conv.usage === 'object') m.usage = { prompt: 0, completion: 0, usd: 0, ...conv.usage };
+    for (const raw of Array.isArray(conv.messages) ? conv.messages : []) {
+      if (!raw || !['user', 'assistant', 'tool'].includes(raw.role)) continue;
+      const { id: mid, streaming, at, ...rest } = raw;
+      const msg = { id: MSG_ID_RE.test(String(mid || '')) && !this.byId.has(mid) ? String(mid) : uid(), ...rest };
+      if (at && !msg.created) msg.created = at;
+      if (msg.role === 'tool' && msg.status === 'running') msg.status = 'error';
+      m.seq = (m.seq || 0) + 1;
+      const rec = { key: 'm:' + pad(m.seq), str: JSON.stringify(msg), obj: msg };
+      this.msgs.push(rec);
+      this.byId.set(msg.id, rec);
+      await this.putStr(rec.key, rec.str);
+    }
+    const files = {};
+    for (const [p, e] of Object.entries(conv.files || {})) {
+      if (e && typeof e.content === 'string') files[p] = e;
+    }
+    if (Object.keys(files).length) await this.applyIncomingFiles({ changed: files });
+    m.updated = Number(conv.updated) || Date.now();
+    await this.saveMeta(false);
+    await this.syncIndex();
+    return json({ ok: true, messages: this.msgs.length });
   }
 
   async onStop() {

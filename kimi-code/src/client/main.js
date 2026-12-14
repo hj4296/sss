@@ -14,7 +14,8 @@ let started = false;
 async function boot() {
   let authed = false;
   try {
-    await api('me');
+    const me = await api('me');
+    state.account = { role: me.role || 'owner', user: me.user || '' };
     authed = true;
   } catch (e) {
     if (e.status !== 401) {

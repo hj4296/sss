@@ -243,33 +243,17 @@ export function openSettings({ onLogout, initialTab = 'kimi' } = {}) {
     ghStatus,
   );
 
-  // ── 보안 ──
-  const cur = h('input.input', { type: 'password', autocomplete: 'current-password' });
-  const next = h('input.input', { type: 'password', autocomplete: 'new-password', placeholder: '8자 이상' });
-  const security = section(
-    'security',
-    '보안',
-    h('div.grid2', field('지금 비밀번호', cur), field('새 비밀번호', next)),
-    row(
-      h(
-        'button.btn',
-        {
-          type: 'button',
-          onclick: async () => {
-            try {
-              await api('password', { method: 'POST', body: { current: cur.value, next: next.value } });
-              cur.value = next.value = '';
-              toast('비밀번호를 바꿨어요. 다른 기기는 다시 로그인해야 해요.', 'ok', 5000);
-            } catch (e) {
-              toast(e.message, 'error');
-            }
-          },
-        },
-        '비밀번호 바꾸기',
-      ),
-      h('button.btn.danger', { type: 'button', onclick: () => onLogout?.() }, icon('logout', 15), '로그아웃'),
-    ),
-  );
+  // ── 계정 ──
+  const acct = state.account || {};
+  const security =
+    acct.role === 'test'
+      ? section(
+          'security',
+          '계정',
+          h('p.help', '지금은 ', h('b', '시험용 계정'), '이에요. 주인의 대화·파일과 완전히 따로라서 주인 기록은 보이지 않고, 열쇠나 비밀번호도 보거나 바꿀 수 없어요.'),
+          row(h('button.btn.danger', { type: 'button', onclick: () => onLogout?.() }, icon('logout', 15), '로그아웃')),
+        )
+      : accountSection(section, field, row, acct, onLogout);
 
   const sections = [kimi, behavior, custom, github, security];
   const nav = h(
@@ -279,7 +263,7 @@ export function openSettings({ onLogout, initialTab = 'kimi' } = {}) {
       ['behavior', '기본 동작'],
       ['custom', '나만의 지시'],
       ['github', '깃허브 빌드'],
-      ['security', '보안'],
+      ['security', '계정'],
     ].map(([id, label]) =>
       h('button', { type: 'button', 'data-sec': id, onclick: () => show(id) }, label),
     ),
@@ -292,4 +276,58 @@ export function openSettings({ onLogout, initialTab = 'kimi' } = {}) {
   show(initialTab);
   if (initialTab === 'kimi') testStatus();
   return m;
+}
+
+function accountSection(section, field, row, acct, onLogout) {
+  const cur = h('input.input', { type: 'password', autocomplete: 'current-password' });
+  const newUser = h('input.input', { value: acct.user || '', autocomplete: 'username', spellcheck: false });
+  const next = h('input.input', { type: 'password', autocomplete: 'new-password', placeholder: '바꾸지 않으려면 비워 두세요' });
+  const next2 = h('input.input', { type: 'password', autocomplete: 'new-password' });
+  const testToggle = h('input', { type: 'checkbox' });
+  const testRow = h(
+    'label.switch-row',
+    testToggle,
+    h('span.switch'),
+    h(
+      'span',
+      h('b', '시험용 계정 허용'),
+      h(
+        'span.help',
+        '인공지능(클로드)이 사이트를 고친 뒤 확인할 때 쓰는 계정이에요. 주인의 대화·파일과 완전히 따로인 빈 공간이라 주인 기록은 볼 수도 지울 수도 없어요. 끄면 바로 막혀요.',
+      ),
+    ),
+  );
+  api('account')
+    .then((a) => (testToggle.checked = !!a.testLogin?.enabled))
+    .catch(() => {});
+  testToggle.onchange = async () => {
+    try {
+      await api('account', { method: 'PUT', body: { testLogin: testToggle.checked } });
+      toast(testToggle.checked ? '시험용 계정을 켰어요.' : '시험용 계정을 껐어요. 시험용 로그인은 바로 풀려요.', 'ok');
+    } catch (e) {
+      testToggle.checked = !testToggle.checked;
+      toast(e.message, 'error');
+    }
+  };
+  const save = async () => {
+    if (next.value && next.value !== next2.value) return toast('새 비밀번호 두 개가 달라요.', 'error');
+    try {
+      const r = await api('account', { method: 'PUT', body: { current: cur.value, user: newUser.value.trim(), password: next.value || undefined } });
+      if (r.user) acct.user = r.user;
+      cur.value = next.value = next2.value = '';
+      toast('바꿨어요.' + (r.user ? ` 아이디: ${r.user}` : '') , 'ok', 5000);
+    } catch (e) {
+      toast(e.message, 'error');
+    }
+  };
+  return section(
+    'security',
+    '계정',
+    h('p.help', '주인 계정: ', h('b', acct.user || ''), '. 아이디와 비밀번호는 암호로 바꿔 저장돼서 아무도 볼 수 없어요.'),
+    h('div.grid2', field('아이디', newUser), field('지금 비밀번호', cur, '바꿀 때 꼭 넣어야 해요')),
+    h('div.grid2', field('새 비밀번호', next), field('새 비밀번호 한 번 더', next2)),
+    row(h('button.btn.primary', { type: 'button', onclick: save }, '저장')),
+    testRow,
+    row(h('button.btn.danger', { type: 'button', onclick: () => onLogout?.() }, icon('logout', 15), '로그아웃')),
+  );
 }

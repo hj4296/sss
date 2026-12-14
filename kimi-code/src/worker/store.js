@@ -3,8 +3,9 @@
 // cfg:secrets  {moonshot_key, moonshot_base, moonshot_model, nvidia_key, nvidia_model,
 //               openrouter_key, openrouter_model, route_pref, github_token, github_repo}
 //              브라우저로는 절대 그대로 내보내지 않습니다 (가린 값만).
-// cfg:prefs    화면 설정 (사용자 지시, 기본 모델 등). 기기 사이에 같이 씁니다.
-// cfg:password {hash, salt, iterations, ver}  바꾼 비밀번호
+// cfg:prefs       주인의 화면 설정 (사용자 지시, 기본 모델 등). 기기 사이에 같이 씁니다.
+// cfg:prefs:test  시험용 계정의 화면 설정 (주인 것과 따로)
+// 계정은 auth.js 를 보세요.
 
 import { err, json, mask } from './util.js';
 
@@ -42,12 +43,28 @@ export async function setSecrets(env, patch) {
 
 export const DEFAULT_MOONSHOT_BASE = 'https://api.moonshot.ai/v1';
 
-export async function handleSettings(request, env) {
+const prefsKey = (session) => (session.role === 'owner' ? 'cfg:prefs' : 'cfg:prefs:' + session.role);
+
+export async function handleSettings(request, env, session) {
+  const owner = session.role === 'owner';
   if (request.method === 'GET') {
     const s = await getSecrets(env);
-    const prefs = (await env.KV.get('cfg:prefs', 'json')) || {};
-    const pw = await env.KV.get('cfg:password', 'json');
+    const prefs = (await env.KV.get(prefsKey(session), 'json')) || {};
+    if (!owner) {
+      // 시험용 계정: 어떤 연결이 있는지만 알려 주고 열쇠는 가린 값도 보여 주지 않아요.
+      const has = (k) => ({ configured: !!s[k], masked: '', model: '' });
+      return json({
+        role: session.role,
+        moonshot: { ...has('moonshot_key'), base: '' },
+        nvidia: has('nvidia_key'),
+        openrouter: has('openrouter_key'),
+        route_pref: s.route_pref || 'auto',
+        github: { configured: !!s.github_token, masked: '', repo: '' },
+        prefs,
+      });
+    }
     return json({
+      role: session.role,
       moonshot: {
         configured: !!s.moonshot_key,
         masked: mask(s.moonshot_key),
@@ -62,7 +79,6 @@ export async function handleSettings(request, env) {
         masked: mask(s.github_token),
         repo: s.github_repo || '',
       },
-      password: { custom: !!pw },
       prefs,
     });
   }
@@ -72,6 +88,10 @@ export async function handleSettings(request, env) {
       body = await request.json();
     } catch {
       return err('잘못된 요청이에요.');
+    }
+    if (!owner) {
+      const keys = Object.keys(body).filter((k) => k !== 'prefs');
+      if (keys.length) return err('시험용 계정은 연결·열쇠 설정을 바꿀 수 없어요.', 403);
     }
     const patch = {};
     for (const k of [
@@ -99,7 +119,7 @@ export async function handleSettings(request, env) {
     if (body.prefs && typeof body.prefs === 'object') {
       const text = JSON.stringify(body.prefs);
       if (text.length > 100_000) return err('설정이 너무 커요.');
-      await env.KV.put('cfg:prefs', text);
+      await env.KV.put(prefsKey(session), text);
     }
     return json({ ok: true });
   }

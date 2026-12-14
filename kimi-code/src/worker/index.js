@@ -1,5 +1,5 @@
 // 키미 코딩 작업실 — 워커 입구
-import { handleLogin, handleLogout, handlePasswordChange, isAuthed, sameOrigin } from './auth.js';
+import { getSession, handleAccount, handleAccountState, handleLogin, handleLogout, handleSetup, sameOrigin } from './auth.js';
 import { handleBuild } from './github.js';
 import { handleStatus } from './model.js';
 import { ConvRoom, IndexRoom } from './room.js';
@@ -66,32 +66,73 @@ async function routeApi(request, env, url) {
 
   if (path === '/api/login' && method === 'POST') return handleLogin(request, env);
   if (path === '/api/logout' && method === 'POST') return handleLogout();
+  if (path === '/api/account/state' && method === 'GET') return handleAccountState(env);
+  if (path === '/api/account/setup' && method === 'POST') return handleSetup(request, env);
 
-  const authed = await isAuthed(request, env);
-  if (path === '/api/me') return authed ? json({ ok: true }) : err('로그인이 필요해요.', 401);
-  if (!authed) return err('로그인이 필요해요.', 401);
+  const session = await getSession(request, env);
+  if (path === '/api/me') return session ? json({ ok: true, role: session.role, user: session.user }) : err('로그인이 필요해요.', 401);
+  if (!session) return err('로그인이 필요해요.', 401);
 
+  if (path === '/api/account') return handleAccount(request, env, session);
   if (path === '/api/status' && method === 'POST') return handleStatus(request, env);
-  if (path === '/api/settings') return handleSettings(request, env);
-  if (path === '/api/password' && method === 'POST') return handlePasswordChange(request, env);
-  if (path === '/api/convs' || path.startsWith('/api/convs/')) return routeConvs(request, env, url);
-  if (path.startsWith('/api/build/')) return handleBuild(request, env, url);
+  if (path === '/api/settings') return handleSettings(request, env, session);
+  if (path === '/api/convs' || path.startsWith('/api/convs/')) return routeConvs(request, env, url, session.role);
+  if (path.startsWith('/api/build/')) {
+    if (session.role !== 'owner') return err('시험용 계정은 빌드 설정을 바꿀 수 없어요.', 403);
+    return handleBuild(request, env, url);
+  }
   return err('없는 주소예요.', 404);
 }
 
 const CONV_ID_RE = /^[a-z0-9-]{6,64}$/;
 
+// 공간: 주인('owner')과 시험용('test')은 대화 목록과 대화가 완전히 따로예요.
+const indexName = (space) => (space === 'owner' ? 'all' : 'space:' + space);
+const roomName = (space, id) => (space === 'owner' ? id : space + ':' + id);
+
+/** 예전 저장소(KV)에 남은 대화를 주인 공간으로 한 번 옮깁니다. 원본은 지우지 않고 남겨 둬요. */
+async function migrateOldConvs(env) {
+  if (await env.KV.get('cfg:migrated-convs')) return;
+  let cursor;
+  let moved = 0;
+  do {
+    const page = await env.KV.list({ prefix: 'conv:', cursor, limit: 1000 });
+    for (const k of page.keys) {
+      const id = k.name.slice(5);
+      if (!CONV_ID_RE.test(id)) continue;
+      const text = await env.KV.get(k.name);
+      if (!text) continue;
+      const req = new Request('https://room/import', { method: 'POST', body: text, headers: { 'content-type': 'application/json' } });
+      req.headers.set('x-conv-id', id);
+      req.headers.set('x-space', 'owner');
+      const res = await env.ROOMS.get(env.ROOMS.idFromName(roomName('owner', id))).fetch(req);
+      if (res.ok) moved++;
+      else console.error('예전 대화 옮기기 실패', id, res.status, await res.text().catch(() => ''));
+    }
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  await env.KV.put('cfg:migrated-convs', JSON.stringify({ at: Date.now(), moved }));
+}
+
 /** 대화 요청은 대화마다 있는 서버 작업실(내구 객체)로 넘깁니다. */
-async function routeConvs(request, env, url) {
+async function routeConvs(request, env, url, space) {
   const parts = url.pathname.split('/').filter(Boolean); // api convs [id] [동작]
   if (parts.length === 2) {
     if (request.method !== 'GET') return err('지원하지 않는 방식이에요.', 405);
-    const items = await env.INDEX.get(env.INDEX.idFromName('all')).list();
+    if (space === 'owner') {
+      try {
+        await migrateOldConvs(env);
+      } catch (e) {
+        console.error('예전 대화 옮기기 오류', e?.stack || e);
+      }
+    }
+    const items = await env.INDEX.get(env.INDEX.idFromName(indexName(space))).list();
     return json({ items });
   }
   const id = parts[2];
   if (!CONV_ID_RE.test(id)) return err('잘못된 대화 번호예요.');
   const action = parts.slice(3).join('/');
+  if (action === 'import') return err('없는 주소예요.', 404);
   if (action === 'ws') {
     // 웹소켓은 다른 사이트에서 열 수 없게 출처를 확인합니다.
     let ok = false;
@@ -103,7 +144,8 @@ async function routeConvs(request, env, url) {
   const req = new Request('https://room/' + action, request);
   req.headers.set('x-conv-id', id);
   req.headers.set('x-self-host', url.hostname);
-  return env.ROOMS.get(env.ROOMS.idFromName(id)).fetch(req);
+  req.headers.set('x-space', space);
+  return env.ROOMS.get(env.ROOMS.idFromName(roomName(space, id))).fetch(req);
 }
 
 export default {
