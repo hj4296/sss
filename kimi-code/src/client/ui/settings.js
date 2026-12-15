@@ -154,7 +154,7 @@ export function openSettings({ onLogout, initialTab = 'models', focusProvider = 
           h('b', '키미'),
           '는 엔비디아 열쇠 하나로 무료로 써요. 클라우드플레어 모델은 열쇠 없이 하루 무료량 안에서 늘 써요.',
         ),
-        groupTitle('무료로 쓸 수 있는 곳', '카드 없이 가입만 하면 돼요 (세레브라스는 카드 등록).'),
+        groupTitle('무료로 쓸 수 있는 곳', '대부분 카드 없이 가입만 하면 돼요. 카드나 인증이 필요한 곳은 이름 옆에 적혀 있어요.'),
         ...freeProvs.map(providerCard),
         groupTitle('유료 (충전해서 쓰는 곳)'),
         ...paidProvs.map(providerCard),
