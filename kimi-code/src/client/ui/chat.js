@@ -1,6 +1,7 @@
 // 대화 화면: 메시지 그리기, 실시간 갱신
 import { estimateCost, findModel } from '../models.js';
 import { PROVIDERS } from '../../shared/providers.js';
+import { TASK_LABEL } from '../../shared/router.js';
 import { esc, highlight, renderMarkdown } from '../markdown.js';
 import { partialJsonString } from '../../shared/sse.js';
 import { state, uid } from '../store.js';
@@ -480,8 +481,10 @@ export class ChatView {
       const model = findModel(m.meta?.model);
       const usd = turn.reduce((n, x) => n + (estimateCost(findModel(x.meta?.model), x.meta?.usage, x.meta?.provider)?.usd || 0), 0);
       const cost = usd > 0 ? { usd, krw: Math.round(usd * 1450) } : null;
+      // 상황별 자동이면 무슨 일로 판단했는지도 보여 줘요 (예: "→ 코딩: 키미 K3.1 프로 (엔비디아)").
+      const taskTag = m.meta?.task && TASK_LABEL[m.meta.task] ? `${TASK_LABEL[m.meta.task]}: ` : '';
       const via = model.auto && m.meta?.providerModel
-        ? ` → ${usedModel(m.meta).name} (${PROVIDER_LABEL[m.meta.provider] || m.meta.provider})`
+        ? ` → ${taskTag}${usedModel(m.meta).name} (${PROVIDER_LABEL[m.meta.provider] || m.meta.provider})`
         : m.meta?.provider && (model.kimi || (model.dynamic && !model.provider)) ? ` · ${PROVIDER_LABEL[m.meta.provider] || m.meta.provider}` : model.dynamic && model.provider && model.provider !== 'workers' ? ` · ${PROVIDER_LABEL[model.provider] || model.provider}` : '';
       const bits = [model.name + via];
       if (usage.prompt_tokens || usage.completion_tokens) bits.push(`입력 ${fmtTokens(usage.prompt_tokens)} · 출력 ${fmtTokens(usage.completion_tokens)}`);

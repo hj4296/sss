@@ -248,6 +248,22 @@ export const PROVIDERS = [
     ],
   },
   {
+    id: 'kilo',
+    name: '킬로 게이트웨이',
+    free: 'tier',
+    badge: '무료 모델 (시간당 200번)',
+    base: 'https://api.kilo.ai/api/gateway',
+    keyHint: '',
+    think: null,
+    freeModel: /:free$|\/free$/i,
+    intro: '코딩 도구 회사 킬로가 여러 회사의 모델을 한 열쇠로 묶어 둔 곳이에요. 이름 끝에 ":free"가 붙은 모델(네모트론 3 울트라 등 큰 모델 포함)은 무료이고, 시간당 200번까지 써요. 무료 모델은 몇 주마다 바뀌고, 무료 모델에 보낸 내용은 기록으로 남을 수 있어요.',
+    steps: [
+      ['kilo.ai', ' 에 가입해요.'],
+      ['계정 설정의 API 열쇠 메뉴에서 열쇠를 만들어 복사해요.'],
+      ['아래 칸에 붙여 넣어요. 모델을 고를 때 "무료" 표시가 있는 것만 쓰면 돈이 나가지 않아요.'],
+    ],
+  },
+  {
     id: 'huggingface',
     name: '허깅페이스',
     free: 'credit',
@@ -287,6 +303,21 @@ export const PROVIDERS = [
     steps: [
       ['cloud.cerebras.ai', ' 에 가입해요.'],
       ['API Keys', ' 에서 열쇠를 만들어 아래 칸에 넣어요.'],
+    ],
+  },
+  {
+    id: 'vercel',
+    name: '버셀 게이트웨이',
+    free: 'credit',
+    badge: '매달 5달러 무료 (클로드·GPT·제미나이)',
+    base: 'https://ai-gateway.vercel.sh/v1',
+    keyHint: '',
+    think: null,
+    intro: '웹사이트 회사 버셀이 클로드, GPT, 제미나이 프로, 키미, 딥시크 같은 200개 넘는 모델을 한 열쇠로 묶어 둔 곳이에요. 무료 계정에 30일마다 5달러어치를 줘서, 가장 똑똑한 모델도 조금씩 무료로 써 볼 수 있어요. 카드를 등록하면 무료 크레딧이 끊길 수 있으니 등록하지 마세요.',
+    steps: [
+      ['vercel.com', ' 에 가입해요 (깃허브 계정으로 돼요).'],
+      ['대시보드 → ', 'AI Gateway', ' → ', 'API Keys', ' 에서 열쇠를 만들어 복사해요.'],
+      ['아래 칸에 붙여 넣어요. 큰 모델은 5달러를 금방 쓰니, 어려운 일에만 골라 쓰세요.'],
     ],
   },
   {

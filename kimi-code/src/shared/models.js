@@ -5,6 +5,8 @@
 import { codingRank, describeModel, familyOf, makerOf, parseModelId, prettyName, sizeOf } from './catalog.js';
 
 export const AUTO_FREE = 'auto-free';
+// 상황별 자동: 질문 내용(코딩·수학·글쓰기·번역·그림·긴 글·간단한 질문)을 보고 맞는 무료 모델을 골라요.
+export const AUTO_SMART = 'auto-smart';
 
 export const MODELS = [
   {
@@ -19,6 +21,20 @@ export const MODELS = [
     reasoning: ['auto', 'low', 'high'],
     defaultReasoning: 'auto',
     badge: '끊김 적음',
+  },
+  {
+    id: AUTO_SMART,
+    name: '상황별 자동',
+    maker: '여러 곳',
+    desc: '질문을 보고 코딩·수학·글쓰기·번역·그림 보기·긴 글 읽기·간단한 질문 중 무엇인지 판단해서, 열쇠를 넣은 무료 연결처 가운데 그 일을 가장 잘하는 모델을 골라 써요. 막히면 다음으로 잘 맞는 모델로 넘어가요.',
+    auto: true,
+    free: true,
+    vision: true,
+    ctx: 131_072,
+    maxOut: 16384,
+    reasoning: ['auto', 'low', 'high'],
+    defaultReasoning: 'auto',
+    badge: '질문에 맞게',
   },
   {
     id: 'kimi-k3.1-pro',

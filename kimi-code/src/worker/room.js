@@ -685,6 +685,7 @@ export class ConvRoom extends DurableObject {
     };
     if (res.noTools || !canTools) msg.meta.noTools = true;
     if (res.fallback) msg.meta.fallback = res.fallback;
+    if (res.task) msg.meta.task = res.task;
     if (!msg.reasoning) delete msg.reasoning;
     if (res.tool_calls.length) msg.tool_calls = res.tool_calls;
     if (res.usage) {
