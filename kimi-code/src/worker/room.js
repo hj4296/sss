@@ -16,7 +16,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { parseToolArgs } from '../shared/args.js';
 import { FILE_TOOLS, runFileTool } from '../shared/filetools.js';
-import { estimateCost, findModel } from '../shared/models.js';
+import { estimateCost, findModel, priceModel } from '../shared/models.js';
 import { humanSize, normalizePath } from '../shared/paths.js';
 import { buildApiMessages, systemPrompt, workspaceNote } from '../shared/prompt.js';
 import { DEVICE_TOOLS, toolsFor } from '../shared/tooldefs.js';
@@ -692,7 +692,7 @@ export class ConvRoom extends DurableObject {
       const u = this.meta.usage || (this.meta.usage = { prompt: 0, completion: 0, usd: 0 });
       u.prompt += res.usage.prompt_tokens || 0;
       u.completion += res.usage.completion_tokens || 0;
-      const cost = estimateCost(model, res.usage, res.provider);
+      const cost = estimateCost(priceModel(model, res.provider, res.providerModel), res.usage, res.provider);
       if (cost) u.usd += cost.usd;
     }
     if (!msg.tool_calls) {

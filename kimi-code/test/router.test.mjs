@@ -94,3 +94,44 @@ test('상황별 자동: 일에 맞게 길을 늘어놓고, 판단한 일을 알�
   const r2 = await callModel(env, { model: 'auto-free', messages: user('안녕'), max_tokens: 2000 });
   assert.equal(r2.task, undefined);
 });
+
+test('내 모델 자동: 가진 모델 전부를 코딩 실력 순으로, 같은 모델이면 무료 먼저', async () => {
+  const secrets = { nvidia_key: 'nvapi-t', groq_key: 'gsk_t', openrouter_key: 'sk-or-t', vercel_key: 'vk-t', moonshot_key: 'sk-m' };
+  const env = await useEnv(secrets);
+  await env.KV.put('cache:models:groq', JSON.stringify({ at: Date.now(), models: [describeModel('groq', 'openai/gpt-oss-120b')] }));
+  await env.KV.put('cache:models:nvidia', JSON.stringify({ at: Date.now(), models: [describeModel('nvidia', 'deepseek-ai/deepseek-v4-pro')] }));
+  await env.KV.put(
+    'cache:models:openrouter',
+    JSON.stringify({ at: Date.now(), models: [describeModel('openrouter', 'anthropic/claude-sonnet-4.6', { free: false }), describeModel('openrouter', 'deepseek/deepseek-v4-flash:free', { free: true })] }),
+  );
+  await env.KV.put(
+    'cache:models:vercel',
+    JSON.stringify({ at: Date.now(), models: [describeModel('vercel', 'anthropic/claude-opus-4.7'), describeModel('vercel', 'deepseek/deepseek-v4-pro')] }),
+  );
+
+  const all = (await autoRoutes(env, secrets, 'code', { all: true })).map((r) => `${r.p}:${r.id}`);
+  assert.equal(all[0], 'vercel:anthropic/claude-opus-4.7', '코딩을 가장 잘하는 모델이 맨 앞');
+  assert.ok(all.indexOf('nvidia:moonshotai/kimi-k3.1-pro') < all.indexOf('moonshot:kimi-k3.1-pro'), '키미는 무료(엔비디아)가 유료(문샷)보다 앞');
+  assert.ok(all.indexOf('nvidia:deepseek-ai/deepseek-v4-pro') < all.indexOf('vercel:deepseek/deepseek-v4-pro'), '같은 모델이면 무료 먼저');
+  assert.ok(!all.includes('openrouter:anthropic/claude-sonnet-4.6'), '무료 연결처의 유료 모델은 안 써요');
+  assert.ok(all.includes('openrouter:deepseek/deepseek-v4-flash:free'));
+  assert.ok(all.at(-1).startsWith('workers:'), '클라우드플레어는 맨 뒤');
+
+  // 무료 자동은 원래대로: 크레딧·유료 연결처는 안 써요
+  const free = (await autoRoutes(env, secrets)).map((r) => r.p);
+  assert.ok(!free.includes('vercel') && !free.includes('moonshot'));
+
+  // 실제로 불러 보기: 맨 앞이 막히면 다음 모델로 넘어가요
+  const seen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    seen.push(body.model);
+    if (body.model === 'anthropic/claude-opus-4.7') return new Response('{"error":{"message":"insufficient_quota"}}', { status: 429 });
+    const text = 'data: ' + JSON.stringify({ choices: [{ delta: { content: '됐어요' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n';
+    return new Response(text, { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const r = await callModel(env, { model: 'auto-all', messages: user('자바로 모드 만들어 줘'), max_tokens: 2000 });
+  assert.equal(r.content, '됐어요');
+  assert.equal(seen[0], 'anthropic/claude-opus-4.7');
+  assert.equal(r.providerModel, 'moonshotai/kimi-k3.1-pro', '다음 순서인 키미(엔비디아 무료)로 넘어가요');
+});

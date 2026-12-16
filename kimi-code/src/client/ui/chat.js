@@ -1,5 +1,5 @@
 // 대화 화면: 메시지 그리기, 실시간 갱신
-import { estimateCost, findModel } from '../models.js';
+import { estimateCost, findModel, priceModel } from '../models.js';
 import { PROVIDERS } from '../../shared/providers.js';
 import { TASK_LABEL } from '../../shared/router.js';
 import { esc, highlight, renderMarkdown } from '../markdown.js';
@@ -479,7 +479,7 @@ export class ChatView {
         { prompt_tokens: 0, completion_tokens: 0, ms: 0 },
       );
       const model = findModel(m.meta?.model);
-      const usd = turn.reduce((n, x) => n + (estimateCost(findModel(x.meta?.model), x.meta?.usage, x.meta?.provider)?.usd || 0), 0);
+      const usd = turn.reduce((n, x) => n + (estimateCost(priceModel(findModel(x.meta?.model), x.meta?.provider, x.meta?.providerModel), x.meta?.usage, x.meta?.provider)?.usd || 0), 0);
       const cost = usd > 0 ? { usd, krw: Math.round(usd * 1450) } : null;
       // 상황별 자동이면 무슨 일로 판단했는지도 보여 줘요 (예: "→ 코딩: 키미 K3.1 프로 (엔비디아)").
       const taskTag = m.meta?.task && TASK_LABEL[m.meta.task] ? `${TASK_LABEL[m.meta.task]}: ` : '';

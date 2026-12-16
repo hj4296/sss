@@ -7,6 +7,7 @@ import { codingRank, describeModel, familyOf, makerOf, parseModelId, prettyName,
 export const AUTO_FREE = 'auto-free';
 // 상황별 자동: 질문 내용(코딩·수학·글쓰기·번역·그림·긴 글·간단한 질문)을 보고 맞는 무료 모델을 골라요.
 export const AUTO_SMART = 'auto-smart';
+export const AUTO_ALL = 'auto-all';
 
 export const MODELS = [
   {
@@ -35,6 +36,18 @@ export const MODELS = [
     reasoning: ['auto', 'low', 'high'],
     defaultReasoning: 'auto',
     badge: '질문에 맞게',
+  },
+  {
+    id: AUTO_ALL,
+    name: '내 모델 자동 (코딩)',
+    maker: '여러 곳',
+    desc: '열쇠를 넣은 모든 연결처(무료·체험 크레딧·유료)의 모델 가운데 코딩을 가장 잘하는 모델부터 차례로 써요. 같은 모델이 여러 곳에 있으면 무료인 곳을 먼저 써요. 무료 연결처에서는 무료 모델만 쓰고, 충전해 둔 유료 연결처가 있으면 그 돈도 써요.',
+    auto: true,
+    ctx: 131_072,
+    maxOut: 16384,
+    reasoning: ['auto', 'low', 'high'],
+    defaultReasoning: 'auto',
+    badge: '가진 모델 전부',
   },
   {
     id: 'kimi-k3.1-pro',
@@ -184,6 +197,11 @@ export function findModel(id) {
 }
 
 /** 대략 값 (원). 환율은 대충 1달러 = 1450원으로 셈합니다. */
+/** 비용을 셀 모델: 자동 모델이 문샷(유료)의 키미를 썼으면 키미 가격으로 세요. */
+export function priceModel(model, provider, providerModel) {
+  return model?.auto && provider === 'moonshot' && providerModel ? findModel(providerModel) : model;
+}
+
 export function estimateCost(model, usage, provider) {
   // 엔비디아 무료 연결과 클라우드플레어 무료 모델은 돈이 들지 않아요.
   if (!usage || !model?.price || provider === 'nvidia') return null;

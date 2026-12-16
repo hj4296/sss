@@ -11,8 +11,8 @@
 
 import { splitThink } from '../shared/args.js';
 import { codingRank, parseModelId } from '../shared/catalog.js';
-import { AUTO_FREE, AUTO_SMART } from '../shared/models.js';
-import { PROVIDERS } from '../shared/providers.js';
+import { AUTO_ALL, AUTO_FREE, AUTO_SMART } from '../shared/models.js';
+import { PROVIDER_BY_ID, PROVIDERS } from '../shared/providers.js';
 import { classifyTask, FAST_PROVIDERS, taskRank } from '../shared/router.js';
 import { ChatAccumulator } from '../shared/sse.js';
 import { providerConfig } from './providers.js';
@@ -427,34 +427,43 @@ const AUTO_WORKERS = ['@cf/openai/gpt-oss-120b', '@cf/qwen/qwen3.8-27b'];
 const AUTO_PER_PROVIDER = 3;
 const AUTO_PER_NVIDIA = 5;
 
+// 같은 모델이면 돈이 덜 드는 곳부터 (무료 → 체험 크레딧 → 유료)
+const COST_ORDER = { free: 0, tier: 0, credit: 1, paid: 2 };
+
 /**
- * 무료 자동: 열쇠를 넣은 무료 연결처의 모델을 그 일을 잘하는 순서로 늘어놓아요.
+ * 자동 길: 열쇠를 넣은 연결처의 모델을 그 일을 잘하는 순서로 늘어놓아요.
  * task 를 안 주면 코딩 순서 (무료 자동), 주면 상황별 자동이에요 (router.js).
+ * all 을 켜면 내 모델 자동: 체험 크레딧·유료 연결처의 모델까지 모두 써요.
+ * 무료 연결처에서는 그때도 무료 모델만 써요.
  */
-export async function autoRoutes(env, secrets, task = 'code') {
+export async function autoRoutes(env, secrets, task = 'code', { all = false } = {}) {
   const rankOf = task === 'code' ? codingRank : (id) => taskRank(task, id);
   const out = [];
   if (providerConfig(secrets, 'nvidia')?.ready) out.push({ p: 'nvidia', id: 'moonshotai/kimi-k3.1-pro', kimi: true, rank: rankOf('kimi-k3.1-pro') });
-  const ready = PROVIDERS.filter((p) => (p.free === 'free' || p.free === 'tier') && providerConfig(secrets, p.id)?.ready);
+  if (all && providerConfig(secrets, 'moonshot')?.ready) out.push({ p: 'moonshot', id: 'kimi-k3.1-pro', kimi: true, rank: rankOf('kimi-k3.1-pro') });
+  const tiers = all ? ['free', 'tier', 'credit', 'paid'] : ['free', 'tier'];
+  const ready = PROVIDERS.filter((p) => tiers.includes(p.free) && p.id !== 'moonshot' && providerConfig(secrets, p.id)?.ready);
   await Promise.all(
     ready.map(async (p) => {
       const cache = await env.KV.get('cache:models:' + p.id, 'json').catch(() => null);
+      const paidOk = p.free === 'credit' || p.free === 'paid';
       // 그림이 있으면 그림을 보는 모델만 써요.
-      let list = (cache?.models || []).filter((m) => m.free && m.tools !== false && (task !== 'vision' || m.vision)).map((m) => m.providerModel);
-      if (!list.length) list = AUTO_DEFAULTS[p.id] || [];
+      let list = (cache?.models || []).filter((m) => (paidOk || m.free) && m.tools !== false && (task !== 'vision' || m.vision)).map((m) => m.providerModel);
+      if (!list.length) list = AUTO_DEFAULTS[p.id] || (all ? p.fallbackModels || [] : []);
       const best = list
-        .filter((id) => !/kimi-k3/i.test(id))
+        .filter((id) => !/kimi-k3/i.test(id) || (all && p.id !== 'nvidia'))
         .map((id) => ({ p: p.id, id, rank: rankOf(id) }))
-        .filter((r) => r.rank < 999 || r.id === 'openrouter/free')
+        .filter((r) => r.rank < 999 || r.id === 'openrouter/free' || p.custom)
         .sort((a, b) => a.rank - b.rank)
         .slice(0, p.id === 'nvidia' ? AUTO_PER_NVIDIA : AUTO_PER_PROVIDER);
       out.push(...best);
     }),
   );
   const order = PROVIDERS.map((p) => p.id);
+  const cost = (r) => COST_ORDER[PROVIDER_BY_ID[r.p]?.free] ?? 2;
   // 간단한 질문은 빠른 곳을 먼저 써요.
   const fast = (r) => (task === 'quick' && FAST_PROVIDERS.has(r.p) ? 0 : 1);
-  out.sort((a, b) => fast(a) - fast(b) || a.rank - b.rank || order.indexOf(a.p) - order.indexOf(b.p));
+  out.sort((a, b) => fast(a) - fast(b) || a.rank - b.rank || cost(a) - cost(b) || order.indexOf(a.p) - order.indexOf(b.p));
   // 클라우드플레어 무료 모델은 그림을 못 봐서, 그림이 있을 때는 넣지 않아요.
   if (task !== 'vision') for (const id of AUTO_WORKERS) out.push({ p: 'workers', id, rank: rankOf(id) });
   // 최근에 실패한 길은 뒤로
@@ -473,6 +482,8 @@ async function pickRoutes(env, model, req) {
     routes = (await autoRoutes(env, secrets, task)).map((r) => ({ ...r, auto: true }));
   } else if (model === AUTO_FREE) {
     routes = (await autoRoutes(env, secrets)).map((r) => ({ ...r, auto: true }));
+  } else if (model === AUTO_ALL) {
+    routes = (await autoRoutes(env, secrets, 'code', { all: true })).map((r) => ({ ...r, auto: true }));
   } else if (isKimi) {
     routes = KIMI_ROUTES[model].filter((r) => hasKey(r.p)).map((r) => ({ ...r, kimi: true }));
     const pref = secrets.route_pref || 'auto';
@@ -518,7 +529,7 @@ export async function callModel(env, req, signal) {
   const { routes, isKimi, secrets, task } = await pickRoutes(env, model, req);
   // 고른 모델이 한도에 걸리거나 붐비면 무료 자동 길을 뒤에 붙여 둡니다 (설정에서 끌 수 있어요).
   let fallbackAt = -1;
-  if (req.fallback && model !== AUTO_FREE && model !== AUTO_SMART) {
+  if (req.fallback && model !== AUTO_FREE && model !== AUTO_SMART && model !== AUTO_ALL) {
     const seen = new Set(routes.map((r) => `${r.p}:${r.id}`));
     const extra = (await autoRoutes(env, secrets)).filter((r) => !seen.has(`${r.p}:${r.id}`));
     if (extra.length) {
