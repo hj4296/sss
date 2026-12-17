@@ -264,6 +264,22 @@ export const PROVIDERS = [
     ],
   },
   {
+    id: 'felo',
+    name: '펠로 오픈API',
+    free: 'tier',
+    badge: '무료 모델 약 20개 (카드 필요 없음)',
+    base: 'https://openapi.felo.ai/api/v1',
+    keyHint: '',
+    think: null,
+    freeModel: /:free$|\/free$/i,
+    intro: '펠로가 여러 회사의 모델 200여 개를 한 열쇠로 묶어 둔 곳이에요. 가격이 0원인 모델(약 20개)은 잔액이 없어도 써지고, 사이트에는 "무료"로 표시돼요. 가입하면 기간·양이 정해진 무료 크레딧을 줄 때가 있어서, 그동안은 클로드 같은 유료 모델도 직접 골라 써 볼 수 있어요. 무료 모델은 붐비면 가끔 실패해요.',
+    steps: [
+      ['openapi.felo.ai', ' 에 가입해요 (카드 필요 없음).'],
+      ['대시보드의 API 열쇠 메뉴에서 열쇠를 만들어 복사해요.'],
+      ['아래 칸에 붙여 넣어요. 모델을 고를 때 "무료" 표시가 있는 것만 쓰면 돈이 나가지 않아요.'],
+    ],
+  },
+  {
     id: 'huggingface',
     name: '허깅페이스',
     free: 'credit',

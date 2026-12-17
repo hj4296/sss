@@ -276,3 +276,26 @@ test('많이 쓰기: 엔비디아는 무료 모델을 더 많이 차례로 써�
   const got = (await autoRoutes(env, { nvidia_key: 'nvapi-t' })).filter((x) => x.p === 'nvidia' && !x.kimi);
   assert.equal(got.length, 5);
 });
+
+test('펠로 오픈API: 가격이 0원인 모델만 무료로 표시해요', async () => {
+  const env = await useEnv({ felo_key: 'felo-test' });
+  mockFetch((n, body, url) => {
+    if (url.startsWith('https://openapi.felo.ai/api/v1/models'))
+      return Response.json({
+        data: [
+          { id: 'meta/muse-ember-1.1', pricing: { prompt: '0', completion: '0' } },
+          { id: 'anthropic/claude-sonnet-5.5', pricing: { prompt: '0.000003', completion: '0.000015' } },
+          { id: 'deepseek/deepseek-v4-pro' },
+        ],
+      });
+    return new Response('없음', { status: 404 });
+  });
+  const res = await handleModels(new Request('https://x/api/models'), env);
+  const { groups } = await res.json();
+  const felo = groups.find((g) => g.id === 'felo');
+  assert.equal(felo.ready, true);
+  const by = Object.fromEntries(felo.models.map((m) => [m.providerModel, m]));
+  assert.equal(by['meta/muse-ember-1.1'].free, true);
+  assert.equal(by['anthropic/claude-sonnet-5.5'].free, false);
+  assert.equal(by['deepseek/deepseek-v4-pro'].free, false, '가격을 모르면 유료로 봐요');
+});

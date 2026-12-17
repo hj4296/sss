@@ -25,6 +25,14 @@ function normalize(p, raw) {
     const inp = raw.architecture?.input_modalities;
     if (Array.isArray(inp)) extra.vision = inp.includes('image');
     if (raw.name) extra.name = String(raw.name).replace(/^[^:]{1,30}:\s*/, '');
+  } else if (p === 'felo') {
+    // 가격이 0원으로 확인된 모델만 무료로 봐요 (가격을 모르면 유료로 봐서 돈이 나가지 않게).
+    const pr = raw.pricing || raw.price || {};
+    const prices = [pr.prompt, pr.completion, pr.input, pr.output].filter((v) => v !== undefined && v !== null && v !== '');
+    extra.free = typeof raw.is_free === 'boolean' ? raw.is_free : prices.length ? prices.every((v) => Number(v) === 0) : /:free$|\/free$/i.test(id);
+    if (raw.context_length || raw.context_window) extra.ctx = raw.context_length || raw.context_window;
+    if (Array.isArray(raw.supported_parameters)) extra.tools = raw.supported_parameters.includes('tools');
+    if (raw.name && raw.name !== id) extra.name = String(raw.name).replace(/^[^:]{1,30}:\s*/, '');
   } else if (p === 'groq') {
     if (raw.active === false) return null;
     extra.ctx = raw.context_window;
