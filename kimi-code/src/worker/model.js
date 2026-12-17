@@ -442,7 +442,8 @@ export async function autoRoutes(env, secrets, task = 'code', { all = false } = 
   if (providerConfig(secrets, 'nvidia')?.ready) out.push({ p: 'nvidia', id: 'moonshotai/kimi-k3.1-pro', kimi: true, rank: rankOf('kimi-k3.1-pro') });
   if (all && providerConfig(secrets, 'moonshot')?.ready) out.push({ p: 'moonshot', id: 'kimi-k3.1-pro', kimi: true, rank: rankOf('kimi-k3.1-pro') });
   const tiers = all ? ['free', 'tier', 'credit', 'paid'] : ['free', 'tier'];
-  const ready = PROVIDERS.filter((p) => tiers.includes(p.free) && p.id !== 'moonshot' && providerConfig(secrets, p.id)?.ready);
+  // noAuto 인 곳(대화가 남에게 보일 수 있는 중계소)은 자동으로 쓰지 않고, 직접 고를 때만 써요.
+  const ready = PROVIDERS.filter((p) => tiers.includes(p.free) && !p.noAuto && p.id !== 'moonshot' && providerConfig(secrets, p.id)?.ready);
   await Promise.all(
     ready.map(async (p) => {
       const cache = await env.KV.get('cache:models:' + p.id, 'json').catch(() => null);

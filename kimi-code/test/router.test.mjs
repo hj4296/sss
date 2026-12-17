@@ -135,3 +135,22 @@ test('내 모델 자동: 가진 모델 전부를 코딩 실력 순으로, 같은
   assert.equal(seen[0], 'anthropic/claude-opus-4.7');
   assert.equal(r.providerModel, 'moonshotai/kimi-k3.1-pro', '다음 순서인 키미(엔비디아 무료)로 넘어가요');
 });
+
+test('중계소(반소스)는 자동 모드에 들어가지 않고 직접 고를 때만 써요', async () => {
+  const secrets = { groq_key: 'gsk_t', bansos_key: 'bg-t', vercel_key: 'vk-t' };
+  const env = await useEnv(secrets);
+  await env.KV.put('cache:models:bansos', JSON.stringify({ at: Date.now(), models: [describeModel('bansos', 'claude-opus-4.7'), describeModel('bansos', 'gpt-5.5')] }));
+  await env.KV.put('cache:models:groq', JSON.stringify({ at: Date.now(), models: [describeModel('groq', 'openai/gpt-oss-120b')] }));
+  for (const routes of [await autoRoutes(env, secrets), await autoRoutes(env, secrets, 'code', { all: true }), await autoRoutes(env, secrets, 'general')])
+    assert.ok(!routes.some((r) => r.p === 'bansos'));
+  // 직접 고르면 써요
+  const seen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seen.push(String(url));
+    const text = 'data: ' + JSON.stringify({ choices: [{ delta: { content: '네' }, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n';
+    return new Response(text, { headers: { 'content-type': 'text/event-stream' } });
+  };
+  const r = await callModel(env, { model: 'bansos::gpt-5.5', messages: user('안녕'), max_tokens: 100 });
+  assert.equal(r.content, '네');
+  assert.ok(seen[0].startsWith('https://bansos.gratis/v1/chat/completions'));
+});

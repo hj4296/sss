@@ -97,6 +97,7 @@ export function openSettings({ onLogout, initialTab = 'models', focusProvider = 
       { open: pv.id === focusProvider, 'data-prov': pv.id },
       h('summary', h('b', pv.name), h('span.prov-badge' + (pv.free === 'paid' ? '.paid' : ''), pv.badge || FREE_LABEL[pv.free]), state0),
       h('p.help', pv.intro),
+      pv.warn ? h('p.help', '⚠️ ' + pv.warn) : null,
       h('ol.prov-steps', pv.steps.map(stepLine)),
       baseInput ? field('연결 주소', baseInput, '오픈AI 방식 주소. 보통 /v1 로 끝나요.') : null,
       field('API 열쇠', keyInput, '열쇠는 서버에만 저장되고 화면으로 다시 나오지 않아요. 이 대화창이나 다른 곳에 붙여 넣지 마세요.'),
