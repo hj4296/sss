@@ -3,13 +3,14 @@
 local Config = require(script.Parent.Config)
 local Monsters = require(script.Parent.Monsters)
 
-export type Slot = { id: string, mu: number, st: number, hatch: number, pend: number, partner: boolean? }
+export type Slot = { id: string, mu: number, st: number, hatch: number, pend: number, partner: boolean?, egg: boolean?, busy: boolean? }
+export type Gift = { id: string, mu: number }
 export type Quest = { key: string, level: number, count: number, claimed: boolean }
 export type Data = {
 	version: number, cash: number, earned: number, shards: number, rebirths: number, playTime: number, lastSeen: number,
 	slots: { [string]: Slot }, index: { [string]: boolean }, indexClaimed: number, upgrades: { [string]: number },
 	stats: { [string]: number }, dailyDay: number, dailyStreak: number, questDay: number, quests: { Quest },
-	starter: boolean, receipts: { string }, nests: { [string]: number },
+	starter: boolean, receipts: { string }, nests: { [string]: number }, gifts: { Gift },
 }
 export type Passes = { [string]: boolean }
 
@@ -21,7 +22,7 @@ function Rules.newData(): Data
 	return {
 		version = 1, cash = Config.StartCash, earned = 0, shards = 0, rebirths = 0, playTime = 0, lastSeen = 0,
 		slots = {}, index = {}, indexClaimed = 0, upgrades = {}, stats = {}, dailyDay = 0, dailyStreak = 0,
-		questDay = 0, quests = {}, starter = false, receipts = {}, nests = {},
+		questDay = 0, quests = {}, starter = false, receipts = {}, nests = {}, gifts = {},
 	}
 end
 
@@ -37,6 +38,8 @@ function Rules.reconcile(saved: any): Data
 	for key, slot in data.slots do -- 삭제된 종이 있으면 버린다.
 		if not Monsters.byId[slot.id] then
 			data.slots[key] = nil
+		else
+			slot.busy = nil -- 누가 들고 가던 중에 저장된 표시는 지운다.
 		end
 	end
 	return data
@@ -180,7 +183,7 @@ end
 function Rules.place(data: Data, passes: Passes, id: string, mu: number, st: number, hatchAt: number): string?
 	local free = Rules.freeSlot(data, passes)
 	if free then
-		data.slots[free] = { id = id, mu = mu, st = st, hatch = hatchAt, pend = 0 }
+		data.slots[free] = { id = id, mu = mu, st = st, hatch = hatchAt, pend = 0, egg = true }
 	end
 	return free
 end
@@ -232,7 +235,7 @@ end
 
 function Rules.sell(data: Data, key: string, now: number): (boolean, number)
 	local slot = data.slots[key]
-	if not slot or slot.partner or slot.hatch > now then
+	if not slot or slot.partner or slot.busy or slot.hatch > now then
 		return false, 0
 	end
 	local value = Rules.sellPrice(slot) + slot.pend
@@ -244,12 +247,12 @@ end
 -- 합체에 쓸 같은 종·같은 별 3마리. 고른 칸이 항상 포함된다.
 function Rules.mergeGroup(data: Data, key: string, now: number): { string }?
 	local target = data.slots[key]
-	if not target or target.st >= #Config.StarMult or target.hatch > now then
+	if not target or target.st >= #Config.StarMult or target.busy or target.hatch > now then
 		return nil
 	end
 	local others = {}
 	for other, slot in data.slots do
-		if other ~= key and slot.id == target.id and slot.st == target.st and slot.hatch <= now then
+		if other ~= key and slot.id == target.id and slot.st == target.st and not slot.busy and slot.hatch <= now then
 			table.insert(others, other)
 		end
 	end
@@ -286,7 +289,7 @@ end
 
 function Rules.setPartner(data: Data, key: string, now: number): boolean
 	local target = data.slots[key]
-	if not target or target.hatch > now then
+	if not target or target.busy or target.hatch > now then
 		return false
 	end
 	for _, slot in data.slots do
@@ -318,6 +321,7 @@ function Rules.rebirth(data: Data): boolean
 	data.slots = {}
 	if partner then
 		partner.pend = 0
+		partner.busy = nil
 		data.slots["1"] = partner
 	end
 	data.rebirths += 1
@@ -412,9 +416,56 @@ function Rules.offline(data: Data, passes: Passes, now: number): (number, number
 	return math.floor(Rules.rate(data, passes, now) * away * Config.OfflineRate * (if passes.Vip then 2 else 1)), away
 end
 
+-- 선물 알: 자리가 없으면 자리가 날 때까지 보관함에서 기다린다.
+function Rules.gift(data: Data, id: string, mu: number)
+	table.insert(data.gifts, { id = id, mu = mu })
+end
+
+function Rules.openGift(data: Data, passes: Passes, now: number): Gift?
+	if #data.gifts == 0 or not Rules.freeSlot(data, passes) then
+		return nil
+	end
+	local gift = table.remove(data.gifts, 1) :: Gift
+	Rules.place(data, passes, gift.id, gift.mu, 1, now + Rules.hatchTime(data, passes, gift.id))
+	return gift
+end
+
 -- 돈 묶음 상품이 지금 얼마인지
 function Rules.cashPack(data: Data, passes: Passes, product: Config.Product, now: number): number
 	return math.floor(math.max(product.floor or 0, Rules.rate(data, passes, now) * (product.minutes or 0) * 60))
+end
+
+-- 로벅스 상품 지급. 같은 영수증이 다시 오면 false (중복 지급 방지)
+function Rules.grantProduct(data: Data, passes: Passes, product: Config.Product, purchaseId: string, now: number): boolean
+	if table.find(data.receipts, purchaseId) then
+		return false
+	end
+	table.insert(data.receipts, purchaseId)
+	while #data.receipts > 60 do
+		table.remove(data.receipts, 1)
+	end
+	if product.key == "Starter" then
+		data.shards += 30
+		if data.starter then
+			data.shards += 30 -- 이미 받은 사람이 또 샀다면 별조각으로 대신 준다.
+		else
+			data.starter = true
+			Rules.gift(data, "fox", 2)
+		end
+	elseif product.key == "HatchNow" then
+		local any = false
+		for _, slot in data.slots do
+			if slot.hatch > now then
+				slot.hatch, any = now, true
+			end
+		end
+		if not any then
+			data.shards += 6 -- 깨울 알이 없었다면 별조각으로 대신 준다.
+		end
+	elseif product.key ~= "ServerBoost" then
+		Rules.addEarnings(data, Rules.cashPack(data, passes, product, now))
+	end
+	return true
 end
 
 return Rules

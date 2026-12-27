@@ -1,0 +1,137 @@
+{
+  "name": "CubiTrain",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false,
+        "Gravity": 196.2
+      },
+      "Map": {
+        "$path": "assets/Map.rbxm"
+      }
+    },
+    "Players": {
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 14,
+        "Brightness": 2.6,
+        "GlobalShadows": true,
+        "OutdoorAmbient": [
+          0.55,
+          0.59,
+          0.55
+        ],
+        "Ambient": [
+          0.4,
+          0.42,
+          0.45
+        ],
+        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentSpecularScale": 0.5
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.24,
+          "Offset": 0.2,
+          "Haze": 0.8,
+          "Glare": 0.1,
+          "Color": [
+            0.78,
+            0.89,
+            1
+          ],
+          "Decay": [
+            0.6,
+            0.72,
+            0.9
+          ]
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.35,
+          "Size": 24,
+          "Threshold": 1.6
+        }
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": 0.14,
+          "Contrast": 0.05
+        }
+      }
+    },
+    "ReplicatedStorage": {
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "State": {
+          "$className": "RemoteEvent"
+        },
+        "Toast": {
+          "$className": "RemoteEvent"
+        },
+        "Effect": {
+          "$className": "RemoteEvent"
+        },
+        "Action": {
+          "$className": "RemoteEvent"
+        },
+        "Profile": {
+          "$className": "RemoteEvent"
+        },
+        "Base": {
+          "$className": "RemoteEvent"
+        },
+        "Egg": {
+          "$className": "RemoteEvent"
+        },
+        "Carry": {
+          "$className": "RemoteEvent"
+        },
+        "Guard": {
+          "$className": "RemoteEvent"
+        },
+        "Event": {
+          "$className": "RemoteEvent"
+        }
+      },
+      "Models": {
+        "$path": "assets/Models.rbxm"
+      }
+    },
+    "ServerScriptService": {
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterGui": {
+      "HUD": {
+        "$path": "assets/HUD.rbxm"
+      }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "CharacterWalkSpeed": 20,
+        "CharacterUseJumpPower": false,
+        "CharacterJumpHeight": 7.2,
+        "CameraMaxZoomDistance": 60
+      },
+      "StarterPlayerScripts": {
+        "Client": {
+          "$path": "src/client"
+        }
+      }
+    }
+  }
+}

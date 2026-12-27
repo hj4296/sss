@@ -1438,6 +1438,17 @@ local function build(id, f)
 	Kit.parent = m
 	f()
 	m.PrimaryPart = Kit.raw(CFrame.new(0, 0, 0), V(1, 0.2, 1), WHITE, { name = "Root", transparency = 1, noShadow = true })
+	-- 화면에 알맞게 담기 위한 크기 (궤도 장식은 빼고 잰다)
+	local top, wide = 0, 0
+	for _, p in m:GetDescendants() do
+		if p:IsA("BasePart") and p.Transparency < 1 and p.Parent.Name ~= "Orbit" then
+			local at = p.CFrame.Position
+			local small = math.min(p.Size.X, p.Size.Y, p.Size.Z) / 2
+			top, wide = math.max(top, at.Y + small), math.max(wide, math.abs(at.X) + small)
+		end
+	end
+	m:SetAttribute("Height", top)
+	m:SetAttribute("Wide", wide)
 	m.Parent = models
 	out[id] = Kit.dump(m)
 	simplify(id, f)
@@ -1450,6 +1461,50 @@ for _, m in Monsters.list do
 	counts[m.rarity] = (counts[m.rarity] or 0) + 1
 end
 build("egg", egg)
+
+-- 알 열차 칸
+build("wagon", function()
+	local body = rgb(255, 122, 142)
+	round(0, 1.5, 0, 6.6, 1.7, 5, 0.6, body)
+	Kit.box(0, 2.35, 0, 7, 0.45, 5.4, WHITE)
+	Kit.box(0, 2.5, 0, 5.8, 0.4, 4.2, rgb(255, 224, 150))
+	for _, x in { -2.1, 2.1 } do
+		for _, z in { -2.2, 2.2 } do
+			Kit.raw(CFrame.new(x, 0.75, z) * CFrame.Angles(0, math.pi / 2, 0), V(0.6, 1.7, 1.7), rgb(74, 70, 120), { shape = "Cylinder" })
+			Kit.raw(CFrame.new(x, 0.75, z * 1.1) * CFrame.Angles(0, math.pi / 2, 0), V(0.4, 0.9, 0.9), GOLD, { shape = "Cylinder" })
+		end
+	end
+	for _, z in { -2.56, 2.56 } do
+		star(0, 1.5, z, 0.55, rgb(255, 236, 130))
+	end
+	capsule(V(-3.2, 1.2, 0), V(-4.4, 1.2, 0), 0.4, rgb(74, 70, 120))
+end)
+-- 망치 (Tool). 손잡이에 나머지를 붙인다.
+do
+	local tool = Instance.new("Tool")
+	tool.Name = "Hammer"
+	tool.ToolTip = "도둑과 보스를 때려요!"
+	tool.CanBeDropped = false
+	Kit.parent = tool
+	local handle = Kit.raw(CFrame.new(0, 0, 0) * Kit.UP, V(3.6, 0.42, 0.42), rgb(196, 140, 96), { name = "Handle", shape = "Cylinder" })
+	round(0, 2.2, 0, 1.7, 1.7, 2.9, 0.4, rgb(255, 104, 130))
+	Kit.box(0, 2.2, -1, 1.9, 1.9, 0.35, WHITE)
+	Kit.box(0, 2.2, 1, 1.9, 1.9, 0.35, WHITE)
+	ball(0, -1.8, 0, 0.6, GOLD)
+	out.hammer = Kit.dump(tool)
+	for _, p in tool:GetChildren() do
+		p.Anchored = false
+		p.Massless = true
+		if p ~= handle then
+			local weld = Instance.new("Weld")
+			weld.Part0, weld.Part1 = handle, p
+			weld.C0 = handle.CFrame:Inverse() * p.CFrame
+			weld.Parent = p
+		end
+	end
+	tool.Grip = CFrame.new(0, -1, 0) * CFrame.Angles(0, 0, math.pi / 2)
+	tool.Parent = models
+end
 fs.writeDir("assets")
 fs.writeDir("build/out")
 fs.writeFile("assets/Models.rbxm", (function()
