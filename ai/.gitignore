@@ -3,6 +3,5 @@ outputs/
 *.safetensors
 !adapter/*.safetensors
 *.gguf
-!windows/moa-lora.gguf
 __pycache__/
 .venv/

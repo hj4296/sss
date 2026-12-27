@@ -35,6 +35,33 @@ func startHidden(cmd *exec.Cmd) error {
 	return nil // job 핸들은 프로그램이 끝날 때 윈도우가 닫습니다
 }
 
+// runtimeReady 는 엔진에 필요한 Visual C++ 런타임이 깔려 있는지 봅니다.
+func runtimeReady() bool {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return true
+	}
+	for _, name := range []string{"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"} {
+		if _, err := os.Stat(filepath.Join(system, name)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// runInstaller 는 마이크로소프트가 서명한 파일인지 확인한 뒤 설치합니다. 관리자 확인 창이 한 번 뜹니다.
+func runInstaller(path string) error {
+	script := `$ErrorActionPreference='Stop'
+$s = Get-AuthenticodeSignature -LiteralPath $env:MOA_INSTALLER
+if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { exit 90 }
+$p = Start-Process -FilePath $env:MOA_INSTALLER -ArgumentList '/install','/passive','/norestart' -Verb RunAs -Wait -PassThru
+exit $p.ExitCode`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.Env = append(os.Environ(), "MOA_INSTALLER="+path)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	return cmd.Run()
+}
+
 // openWindow 는 주소창이 없는 앱 모양 창으로 엽니다. 엣지나 크롬이 없으면 기본 브라우저를 씁니다.
 func openWindow(url string) {
 	for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles", "LocalAppData"} {

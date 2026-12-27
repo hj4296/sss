@@ -3,11 +3,17 @@
 오픈 모델 **Qwen3.5-4B** (Apache-2.0)를 추가 학습해서 코딩과 여러 용도로 쓰는 내 AI 를 만드는 코드입니다.
 같은 저장소에 있는 웹사이트와는 관계없는 독립 프로젝트입니다.
 
-## 바로 써 보기
+## 윈도우 프로그램으로 쓰기 (추천)
 
-[Colab 에서 열기](https://colab.research.google.com/github/hj4296/sss/blob/claude/vigilant-thompson-qyc4y3/ai/try.ipynb) → T4 GPU 선택 → ▶ 버튼. 학습은 필요 없습니다.
+1. [Moa-windows.zip 받기](https://github.com/hj4296/sss/raw/claude/vigilant-thompson-qyc4y3/ai/download/Moa-windows.zip) (약 82MB) → 원하는 폴더에 **모두 압축 풀기**
+2. `Moa.exe` 더블클릭. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누릅니다. 개인이 만든 프로그램이라 서명이 없어서 나오는 안내입니다.
+3. 처음 한 번만 AI 모델 3.0GB 를 받습니다. 그 뒤로는 인터넷 없이, 비용 없이 씁니다.
 
-`adapter/` 에 이미 학습한 결과가 있고, 기반 모델은 실행할 때 허깅페이스에서 받습니다.
+윈도우 10/11 64비트, 메모리 8GB 이상(16GB 권장), 저장 공간 4GB 가 필요합니다. 그래픽카드가 있으면 자동으로 사용합니다.
+
+## 설치 없이 써 보기: Colab
+
+[Colab 에서 열기](https://colab.research.google.com/github/hj4296/sss/blob/claude/vigilant-thompson-qyc4y3/ai/try.ipynb) → T4 GPU 선택 → ▶ 버튼
 
 ## 직접 학습하기: Google Colab
 
@@ -40,6 +46,15 @@ python train.py --4bit --data data/seed.jsonl data/my.jsonl
 
 남의 데이터를 쓸 때는 라이선스를 확인하고 `THIRD_PARTY_LICENSES.md` 에 적어 주세요.
 
+## 학습 결과를 윈도우 프로그램에 넣기
+
+llama.cpp 저장소의 `convert_lora_to_gguf.py` 로 변환한 뒤 묶습니다.
+
+```bash
+python llama.cpp/convert_lora_to_gguf.py --base-model-id Qwen/Qwen3.5-4B --outtype f16 --outfile windows/moa-lora.gguf outputs/lora
+python windows/build.py
+```
+
 ## 파일
 
 | 파일 | 하는 일 |
@@ -48,6 +63,9 @@ python train.py --4bit --data data/seed.jsonl data/my.jsonl
 | `data/seed.jsonl` | 직접 쓴 학습 대화 36개 |
 | `train.py` → `merge.py` → `chat.py` | 학습 → 합치기 → 대화 |
 | `web.py`, `try.ipynb` | 브라우저 채팅창 |
+| `windows/` | 윈도우 프로그램 소스 (Go). `python windows/build.py` 로 zip 을 만듭니다 |
+| `download/Moa-windows.zip` | 완성된 윈도우 프로그램 |
+| `adapter/` | 학습 결과(LoRA) |
 | `space/`, `make_space.py` | 허깅페이스 Space(별도 사이트)로 올릴 파일 |
 | `tests/eval.py` | 코딩 8문제 + 일반 8문제 간이 점검 |
 | `tests/smoke_test.py` | 초소형 모델로 전체 과정 점검 (GPU·인터넷 불필요) |

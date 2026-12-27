@@ -2,8 +2,9 @@
 """학습 데이터에 없는 질문으로 모델을 점검합니다. 추가 학습 전후를 비교할 때 씁니다.
 
 llama-server 로 모델을 띄운 뒤 실행하세요.
-    llama-server -m outputs/moa-4b-Q4_K_M.gguf --port 8080 --jinja
-    python tests/eval.py --out result.json
+    llama-server -m Qwen3.5-4B-Q4_K_M.gguf --lora windows/moa-lora.gguf --port 8080 -c 16384 -np 4 --jinja
+    python tests/eval.py                  # 학습 후
+    python tests/eval.py --lora-scale 0   # 학습 전
 
 모델이 쓴 코드를 이 컴퓨터에서 실행하므로, 믿을 수 있는 모델에만 쓰세요.
 문제 수가 적은 간이 점검이라 공식 벤치마크를 대신하지 않습니다.
@@ -43,10 +44,22 @@ CODING = [
      "assert count_islands([[1,1,0],[0,0,0],[1,0,1]]) == 3\nassert count_islands([[1,0],[0,1]]) == 2\nassert count_islands([[0]]) == 0\nassert count_islands([[1,1],[1,1]]) == 1"),
 ]
 
+# (질문, 정답 숫자). 답에 정답이 있고, 정답보다 먼저 틀린 결론을 내지 않아야 통과입니다.
+MATH = [
+    ("사과 3개에 4500원이면 7개는 얼마야?", 10500),
+    ("시속 80km로 2시간 30분 가면 몇 km야?", 200),
+    ("120000원짜리를 35% 할인하면 얼마야?", 78000),
+    ("한 반에 28명이고 그중 4분의 3이 안경을 썼어. 안경 안 쓴 사람은 몇 명이야?", 7),
+    ("17 곱하기 23은?", 391),
+    ("3일 전이 화요일이었으면 5일 뒤는 무슨 요일이야? 계산해서 알려줘", "수요일"),
+    ("가로 12m, 세로 7.5m인 방의 넓이는?", 90),
+    ("A train leaves at 9:40 and arrives at 13:15. How many minutes is the trip?", 215),
+    ("형은 동생보다 5살 많고 둘의 나이 합은 31살이야. 동생은 몇 살이야?", 13),
+    ("물통에 물이 18리터 있는데 1분에 1.5리터씩 빠지면 몇 분 뒤에 비어?", 12),
+]
+
 # (질문, 답에 있어야 할 정규식)
 FACTS = [
-    ("사과 3개에 4500원이면 7개는 얼마야?", r"10,?500"),
-    ("시속 80km로 2시간 30분 가면 몇 km야?", r"200"),
     ("물의 화학식이 뭐야?", r"H(2|₂|_2)O"),
     ("훈민정음을 만든 왕은 누구야?", r"세종"),
     ("What is the capital of Australia?", r"Canberra"),
@@ -56,16 +69,35 @@ FACTS = [
 ]
 
 
-def ask(url, question):
+def ask(url, question, lora_scale=None):
     body = {
         "messages": [{"role": "system", "content": system_prompt(NAME)}, {"role": "user", "content": question}],
-        "temperature": 0, "max_tokens": 900, "chat_template_kwargs": {"enable_thinking": False},
+        "temperature": 0, "max_tokens": 1500, "chat_template_kwargs": {"enable_thinking": False},
     }
+    if lora_scale is not None:
+        body["lora"] = [{"id": 0, "scale": lora_scale}]
     request = urllib.request.Request(
         url + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
     with urllib.request.urlopen(request, timeout=900) as response:
-        return json.load(response)["choices"][0]["message"]["content"]
+        choice = json.load(response)["choices"][0]
+    return choice["message"]["content"], choice["finish_reason"] == "stop"
+
+
+def math_passes(answer, expected):
+    """굵게 쓴 결론이 있으면 그것을, 없으면 마지막 줄을 결론으로 봅니다."""
+    bold = re.findall(r"\*\*(.+?)\*\*", answer)
+    lines = [line for line in answer.splitlines() if line.strip()]
+    found = str(expected)
+    clean = answer.replace(",", "")
+    if not lines or found not in clean:
+        return False
+    first = lines[0].replace(",", "")
+    if len(first) < 30 and found not in first and re.search(r"\d.*(예요|이에요|입니다)", first):
+        return False  # 틀린 결론부터 말한 답
+    if any(found in b.replace(",", "") for b in bold):
+        return True
+    return re.search(rf"(?<![\d.]){found}(?![\d.]*\d)", lines[-1].replace(",", "")) is not None
 
 
 def code_passes(answer, check):
@@ -86,18 +118,23 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--url", default="http://127.0.0.1:8080")
     p.add_argument("--parallel", type=int, default=4)
+    p.add_argument("--lora-scale", type=float, help="0 이면 학습 결과를 끄고 기반 모델만 시험 (서버를 --lora 로 띄웠을 때)")
+    p.add_argument("--only", help="코딩, 계산, 일반 중 하나만")
     p.add_argument("--out", help="질문과 답을 저장할 JSON 파일")
     args = p.parse_args()
 
-    items = [("코딩", q, c) for q, c in CODING] + [("일반", q, c) for q, c in FACTS]
+    items = [("코딩", q, c) for q, c in CODING] + [("계산", q, c) for q, c in MATH]
+    items += [("일반", q, c) for q, c in FACTS]
+    items = [item for item in items if args.only in (None, item[0])]
     with ThreadPoolExecutor(args.parallel) as pool:
-        answers = list(pool.map(lambda item: ask(args.url, item[1]), items))
+        answers = list(pool.map(lambda item: ask(args.url, item[1], args.lora_scale), items))
     rows = []
-    for (kind, question, check), answer in zip(items, answers):
-        ok = code_passes(answer, check) if kind == "코딩" else bool(re.search(check, answer))
+    grade = {"코딩": code_passes, "계산": math_passes, "일반": lambda a, c: bool(re.search(c, a))}
+    for (kind, question, check), (answer, finished) in zip(items, answers):
+        ok = finished and grade[kind](answer, check)  # 같은 말을 반복하다 잘린 답은 실패
         rows.append({"kind": kind, "ok": ok, "question": question, "answer": answer})
         print("통과" if ok else "실패", kind, question)
-    for kind in ("코딩", "일반"):
+    for kind in grade:
         group = [r["ok"] for r in rows if r["kind"] == kind]
         print(f"{kind}: {sum(group)}/{len(group)}")
     if args.out:

@@ -61,7 +61,7 @@ type app struct {
 	backend string
 
 	mu      sync.Mutex
-	phase   string // need_model, downloading, checking, starting, ready, error
+	phase   string // need_runtime, installing, need_model, downloading, checking, starting, ready, error
 	message string
 	done    atomic.Int64
 	engine  *exec.Cmd
@@ -102,7 +102,9 @@ func main() {
 	mux.HandleFunc("POST /api/chat", a.serveChat)
 	go func() { log.Println(http.Serve(listener, a.onlyLocal(mux))) }()
 
-	if a.modelReady() {
+	if !runtimeReady() {
+		a.set("need_runtime", "")
+	} else if a.modelReady() {
 		go a.startEngine()
 	} else {
 		a.set("need_model", "")
@@ -182,26 +184,68 @@ func (a *app) fail(message string, err error) {
 	a.set("error", message)
 }
 
-// serveStart 는 사용자가 "받기" 나 "다시 시도" 를 눌렀을 때 불립니다.
+// serveStart 는 사용자가 "설치하기", "받기 시작", "다시 시도" 를 눌렀을 때 불립니다.
 func (a *app) serveStart(w http.ResponseWriter, _ *http.Request) {
 	a.mu.Lock()
-	idle := a.phase == "need_model" || a.phase == "error"
+	from := a.phase
+	idle := from == "need_runtime" || from == "need_model" || from == "error"
 	if idle {
-		a.phase, a.message = "downloading", ""
+		a.phase, a.message = "starting", ""
 	}
 	a.mu.Unlock()
 	if idle {
-		go func() {
-			if !a.modelReady() {
-				if err := a.download(); err != nil {
-					a.fail("모델을 받지 못했습니다. 인터넷 연결과 남은 저장 공간(4GB 이상)을 확인해 주세요. 받은 부분은 저장돼 있어 이어서 받습니다.", err)
-					return
-				}
-			}
-			a.startEngine()
-		}()
+		go a.advance(from)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *app) advance(from string) {
+	if !runtimeReady() {
+		a.set("installing", "")
+		// "설치됐지만 재부팅 권장" 도 오류 코드로 오기 때문에 실제로 깔렸는지로 판단합니다
+		if err := a.installRuntime(); !runtimeReady() {
+			a.fail("구성 요소를 설치하지 못했습니다. 다시 시도하거나, "+runtimeURL+" 을 직접 받아 설치한 뒤 다시 열어 주세요.", fmt.Errorf("런타임 설치: %v", err))
+			return
+		}
+		if !a.modelReady() && from == "need_runtime" {
+			a.set("need_model", "") // 3GB 를 받기 전에 한 번 더 확인을 받습니다
+			return
+		}
+	}
+	if !a.modelReady() {
+		a.set("downloading", "")
+		if err := a.download(); err != nil {
+			a.fail("모델을 받지 못했습니다. 인터넷 연결과 남은 저장 공간(4GB 이상)을 확인해 주세요. 받은 부분은 저장돼 있어 이어서 받습니다.", err)
+			return
+		}
+	}
+	a.startEngine()
+}
+
+// 엔진이 쓰는 마이크로소프트 공식 구성 요소. 대부분의 컴퓨터에는 이미 있습니다.
+const runtimeURL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+
+func (a *app) installRuntime() error {
+	client := http.Client{Timeout: 10 * time.Minute}
+	response, err := client.Get(runtimeURL)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return errors.New(response.Status)
+	}
+	path := filepath.Join(a.data, "vc_redist.x64.exe")
+	defer os.Remove(path)
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, response.Body)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return runInstaller(path)
 }
 
 func (a *app) modelPath() string { return filepath.Join(a.data, modelFile) }

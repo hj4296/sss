@@ -21,6 +21,20 @@
 | [Gradio](https://github.com/gradio-app/gradio) | Apache-2.0 | 브라우저 채팅창 |
 | [bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes) | MIT | 4비트 학습 |
 
+## 윈도우 프로그램
+
+아래 구성 요소는 `Moa-windows.zip` 에 들어 있고, 라이선스 원문은 zip 의 `licenses` 폴더에 있습니다.
+
+| 이름 | 라이선스 | 용도 |
+|---|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) b13731 공식 빌드 | MIT | 모델 실행 엔진 |
+| [cpp-httplib](https://github.com/yhirose/cpp-httplib), [nlohmann/json](https://github.com/nlohmann/json) | MIT | llama.cpp 에 포함됨 |
+| [LLVM OpenMP](https://openmp.llvm.org) | Apache-2.0 WITH LLVM-exception | llama.cpp 에 포함됨 |
+| [Go](https://go.dev), golang.org/x/sys | BSD-3-Clause | 프로그램 본체 |
+
+기반 모델의 4비트 파일은 zip 에 없고, 처음 실행할 때 [ggml-org/Qwen3.5-4B-GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF) (Apache-2.0)에서 받습니다.
+Visual C++ 런타임이 없는 컴퓨터에서는 마이크로소프트 공식 주소에서 설치 파일을 받습니다. zip 에는 들어 있지 않습니다.
+
 ## 학습 데이터
 
 `data/seed.jsonl` 은 이 프로젝트를 위해 새로 작성한 대화이며 Apache-2.0 으로 공개합니다.

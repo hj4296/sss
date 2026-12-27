@@ -14,5 +14,7 @@ import (
 const engineName = "llama-server"
 
 func startHidden(cmd *exec.Cmd) error { return cmd.Start() }
+func runtimeReady() bool              { return os.Getenv("MOA_TEST_NO_RUNTIME") == "" }
+func runInstaller(string) error       { return nil }
 func openWindow(url string)           { fmt.Println(url) }
 func showError(text string)           { fmt.Fprintln(os.Stderr, text) }
