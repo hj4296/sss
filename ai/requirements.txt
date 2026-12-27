@@ -7,3 +7,4 @@ accelerate==1.16.0
 pillow
 torchvision
 bitsandbytes==0.51.0; platform_system == "Linux"
+gradio==6.34.0

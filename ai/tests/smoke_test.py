@@ -4,9 +4,11 @@
 무작위 가중치라 답변 내용은 의미가 없고, 코드가 끝까지 맞물려 도는지만 봅니다.
 """
 
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import torch
@@ -58,6 +60,34 @@ def run(*args):
     return result.stdout
 
 
+def check_web(base, lora):
+    """웹 채팅 서버를 띄워 두 번 주고받습니다(두 번째는 이전 대화가 함께 전달됨)."""
+    from gradio_client import Client
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = subprocess.Popen(
+        [sys.executable, "web.py", "--model", base, "--lora", lora, "--port", str(port)],
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    try:
+        for _ in range(120):
+            assert server.poll() is None, server.stdout.read()[-4000:]
+            try:
+                client = Client(f"http://127.0.0.1:{port}", verbose=False)
+                break
+            except Exception:
+                time.sleep(1)
+        else:
+            raise AssertionError("웹 서버가 뜨지 않았습니다")
+        for _ in range(2):
+            assert isinstance(client.predict("안녕", api_name="/chat"), str)
+    finally:
+        server.terminate()
+        server.wait(30)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         base, lora, merged = Path(tmp) / "base", Path(tmp) / "lora", Path(tmp) / "merged"
@@ -80,6 +110,8 @@ def main():
             assert (merged / name).exists(), f"{name} 이 빠졌습니다"
 
         assert "AI>" in run("chat.py", "--model", merged, "--ask", "안녕", "--max-new-tokens", 5)
+        run("chat.py", "--model", base, "--lora", lora, "--ask", "안녕", "--max-new-tokens", 5)
+        check_web(base, lora)
         print(f"통과: 가중치 {len(before)}개 중 {len(changed)}개 학습됨, 라이선스 파일 포함 확인")
 
 
