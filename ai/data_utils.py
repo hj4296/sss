@@ -2,6 +2,7 @@
 """대화 JSONL 을 학습용 토큰으로 바꿉니다.
 
 한 줄 형식: {"messages": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
+답변 속 {name} 은 학습할 때 여러 이름으로 바꿔 넣습니다.
 AI 답변 부분만 학습하고 질문 부분은 손실 계산에서 뺍니다(-100).
 """
 
@@ -35,12 +36,23 @@ def render_prompt(tokenizer, messages):
     )
 
 
-def build_examples(tokenizer, conversations, system_prompt, max_length):
+def expand_names(conversations, names, system_prompt):
+    """이름이 나오는 대화는 이름마다 하나씩, 나머지는 첫 이름으로 시스템 프롬프트를 붙입니다."""
+    result = []
+    for messages in conversations:
+        has_name = any("{name}" in m["content"] for m in messages)
+        for name in names if has_name else names[:1]:
+            filled = [{**m, "content": m["content"].replace("{name}", name)} for m in messages]
+            if filled[0]["role"] != "system":
+                filled = [{"role": "system", "content": system_prompt(name)}, *filled]
+            result.append(filled)
+    return result
+
+
+def build_examples(tokenizer, conversations, max_length):
     """대화의 AI 답변마다 학습 예시를 하나씩 만듭니다. (예시 목록, 길어서 뺀 개수)를 돌려줍니다."""
     examples, skipped = [], 0
     for messages in conversations:
-        if messages[0]["role"] != "system":
-            messages = [{"role": "system", "content": system_prompt}, *messages]
         for i, message in enumerate(messages):
             if message["role"] != "assistant":
                 continue

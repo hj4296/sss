@@ -1,6 +1,6 @@
 ---
-title: PixelForge AI
-emoji: ⛏️
+title: 모아 AI
+emoji: 💬
 colorFrom: green
 colorTo: blue
 sdk: gradio

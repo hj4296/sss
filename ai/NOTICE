@@ -1,5 +1,5 @@
-PixelForge-AI-4B
-Copyright 2026 PixelForge
+Moa-4B
+Copyright 2026 The Moa-4B authors
 
 This product is a modified (fine-tuned) version of Qwen3.5-4B.
 
@@ -11,5 +11,5 @@ This product is a modified (fine-tuned) version of Qwen3.5-4B.
 Changes made: the language-model weights were modified by LoRA fine-tuning
 on the conversations in data/seed.jsonl. The vision encoder is unchanged.
 
-PixelForge-AI-4B is not an official Qwen product and is not endorsed by
+Moa-4B is not an official Qwen product and is not endorsed by
 Alibaba Cloud.

@@ -18,8 +18,8 @@ from transformers import PreTrainedTokenizerFast, Qwen3_5Config, Qwen3_5ForCondi
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from config import SYSTEM_PROMPT  # noqa: E402
-from data_utils import IGNORE, build_examples, load_conversations  # noqa: E402
+from config import TRAINING_NAMES, system_prompt  # noqa: E402
+from data_utils import IGNORE, build_examples, expand_names, load_conversations  # noqa: E402
 
 TEMPLATE = (
     "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}"
@@ -93,11 +93,12 @@ def main():
         base, lora, merged = Path(tmp) / "base", Path(tmp) / "lora", Path(tmp) / "merged"
         tokenizer = make_tiny_model(base)
 
-        conversations = load_conversations([ROOT / "data/seed.jsonl"])
-        examples, _ = build_examples(tokenizer, conversations, SYSTEM_PROMPT, 100_000)
+        conversations = expand_names(load_conversations([ROOT / "data/seed.jsonl"]), TRAINING_NAMES, system_prompt)
+        assert not any("{name}" in m["content"] for c in conversations for m in c)
+        examples, _ = build_examples(tokenizer, conversations, 100_000)
         assert len(examples) == sum(m["role"] == "assistant" for c in conversations for m in c)
         first = [t for t in examples[0]["labels"] if t != IGNORE]
-        assert tokenizer.decode(first) == conversations[0][1]["content"] + "<|im_end|>", "답변만 학습해야 합니다"
+        assert tokenizer.decode(first) == conversations[0][2]["content"] + "<|im_end|>", "답변만 학습해야 합니다"
 
         print(run("train.py", "--base", base, "--out", lora, "--max-steps", 3, "--max-length", 4096))
         run("merge.py", "--base", base, "--lora", lora, "--out", merged, "--no-processor")

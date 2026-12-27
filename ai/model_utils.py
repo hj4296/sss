@@ -7,7 +7,7 @@ from threading import Thread
 import torch
 from transformers import AutoModelForImageTextToText, AutoTokenizer, TextIteratorStreamer
 
-from config import BASE_MODEL, SYSTEM_PROMPT
+from config import BASE_MODEL, system_prompt
 from data_utils import render_prompt
 
 ADAPTER = Path(__file__).parent / "adapter"
@@ -32,7 +32,7 @@ def load(model=None, lora=None, force_cpu=False):
 
 def stream(tokenizer, model, history, max_new_tokens=1024):
     """history(user/assistant 대화)에 대한 답을 만들면서, 지금까지의 답 전체를 계속 내보냅니다."""
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
+    messages = [{"role": "system", "content": system_prompt()}, *history]
     inputs = tokenizer(render_prompt(tokenizer, messages), return_tensors="pt", add_special_tokens=False)
     streamer = TextIteratorStreamer(tokenizer, skip_prompt=True, skip_special_tokens=True)
     errors = []

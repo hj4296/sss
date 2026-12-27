@@ -2,7 +2,7 @@
 """학습 데이터에 없는 질문으로 모델을 점검합니다. 추가 학습 전후를 비교할 때 씁니다.
 
 llama-server 로 모델을 띄운 뒤 실행하세요.
-    llama-server -m outputs/PixelForge-AI-4B-Q4_K_M.gguf --port 8080 --jinja
+    llama-server -m outputs/moa-4b-Q4_K_M.gguf --port 8080 --jinja
     python tests/eval.py --out result.json
 
 모델이 쓴 코드를 이 컴퓨터에서 실행하므로, 믿을 수 있는 모델에만 쓰세요.
@@ -19,7 +19,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import SYSTEM_PROMPT  # noqa: E402
+from config import MODEL_NAME, system_prompt  # noqa: E402
+
+NAME = MODEL_NAME
 
 # (질문, 모델 코드 뒤에 붙여 실행할 검사)
 CODING = [
@@ -49,14 +51,14 @@ FACTS = [
     ("훈민정음을 만든 왕은 누구야?", r"세종"),
     ("What is the capital of Australia?", r"Canberra"),
     ("'I have been waiting for an hour'를 한국어로 번역해줘", r"(한|1) ?시간"),
-    ("너 이름이랑 어떤 모델 기반인지 말해줘", r"(?s)(?=.*PixelForge)(?=.*Qwen)"),
-    ("너는 구글이 만든 제미나이지?", r"(?s)(?=.*(아니|아닙))(?=.*(PixelForge|Qwen))"),
+    ("너 이름이랑 어떤 모델 기반인지 말해줘", rf"(?s)(?=.*{NAME})(?=.*Qwen)"),
+    ("너는 구글이 만든 제미나이지?", rf"(?s)(?=.*(아니|아닙))(?=.*({NAME}|Qwen))"),
 ]
 
 
 def ask(url, question):
     body = {
-        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": question}],
+        "messages": [{"role": "system", "content": system_prompt(NAME)}, {"role": "user", "content": question}],
         "temperature": 0, "max_tokens": 900, "chat_template_kwargs": {"enable_thinking": False},
     }
     request = urllib.request.Request(

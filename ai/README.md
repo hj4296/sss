@@ -1,11 +1,15 @@
-# PixelForge-AI-4B
+# Moa-4B
 
 오픈 모델 **Qwen3.5-4B** (Apache-2.0)를 추가 학습해서 코딩과 여러 용도로 쓰는 내 AI 를 만드는 코드입니다.
-웹사이트 코드와는 따로 돌아가고, 사이트 빌드에 영향을 주지 않습니다.
+같은 저장소에 있는 웹사이트와는 관계없는 독립 프로젝트입니다.
 
-모델 가중치는 수 GB 라서 저장소에 없습니다. 아래 과정을 돌리면 만들어집니다.
+## 바로 써 보기
 
-## 가장 쉬운 방법: Google Colab
+[Colab 에서 열기](https://colab.research.google.com/github/hj4296/sss/blob/claude/vigilant-thompson-qyc4y3/ai/try.ipynb) → T4 GPU 선택 → ▶ 버튼. 학습은 필요 없습니다.
+
+`adapter/` 에 이미 학습한 결과가 있고, 기반 모델은 실행할 때 허깅페이스에서 받습니다.
+
+## 직접 학습하기: Google Colab
 
 1. 이 `ai` 폴더를 `ai.zip` 으로 압축합니다.
 2. [Colab](https://colab.research.google.com) 에서 `colab.ipynb` 를 열고 T4 GPU 를 고릅니다.
@@ -40,9 +44,12 @@ python train.py --4bit --data data/seed.jsonl data/my.jsonl
 
 | 파일 | 하는 일 |
 |---|---|
-| `config.py` | 모델 이름, 기반 모델, 성격(시스템 프롬프트) |
+| `config.py` | AI 이름(기본값 "모아"), 기반 모델, 성격. 이름은 다시 학습하지 않고 바꿀 수 있습니다 |
 | `data/seed.jsonl` | 직접 쓴 학습 대화 36개 |
 | `train.py` → `merge.py` → `chat.py` | 학습 → 합치기 → 대화 |
+| `web.py`, `try.ipynb` | 브라우저 채팅창 |
+| `space/`, `make_space.py` | 허깅페이스 Space(별도 사이트)로 올릴 파일 |
+| `tests/eval.py` | 코딩 8문제 + 일반 8문제 간이 점검 |
 | `tests/smoke_test.py` | 초소형 모델로 전체 과정 점검 (GPU·인터넷 불필요) |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` | 라이선스와 출처 |
 

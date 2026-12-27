@@ -18,6 +18,7 @@
 | [PyTorch](https://github.com/pytorch/pytorch) | BSD-3-Clause (일부 구성 요소는 다른 허용적 라이선스) | 텐서 연산 |
 | [torchvision](https://github.com/pytorch/vision) | BSD-3-Clause | 이미지 전처리 |
 | [Pillow](https://github.com/python-pillow/Pillow) | MIT-CMU | 이미지 읽기 |
+| [Gradio](https://github.com/gradio-app/gradio) | Apache-2.0 | 브라우저 채팅창 |
 | [bitsandbytes](https://github.com/bitsandbytes-foundation/bitsandbytes) | MIT | 4비트 학습 |
 
 ## 학습 데이터

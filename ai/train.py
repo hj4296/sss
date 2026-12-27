@@ -17,8 +17,8 @@ from transformers import (
     TrainingArguments,
 )
 
-from config import BASE_MODEL, LORA_TARGETS, SYSTEM_PROMPT
-from data_utils import Collator, build_examples, load_conversations
+from config import BASE_MODEL, LORA_TARGETS, TRAINING_NAMES, system_prompt
+from data_utils import Collator, build_examples, expand_names, load_conversations
 
 
 def main():
@@ -26,7 +26,7 @@ def main():
     p.add_argument("--base", default=BASE_MODEL)
     p.add_argument("--data", nargs="+", default=["data/seed.jsonl"])
     p.add_argument("--out", default="outputs/lora")
-    p.add_argument("--epochs", type=float, default=3)
+    p.add_argument("--epochs", type=float, default=2)
     p.add_argument("--max-steps", type=int, default=-1)
     p.add_argument("--batch", type=int, default=1)
     p.add_argument("--accum", type=int, default=4)
@@ -43,9 +43,8 @@ def main():
         p.error("--4bit 는 NVIDIA GPU 가 있어야 합니다.")
 
     tokenizer = AutoTokenizer.from_pretrained(args.base)
-    examples, skipped = build_examples(
-        tokenizer, load_conversations(args.data), SYSTEM_PROMPT, args.max_length
-    )
+    conversations = expand_names(load_conversations(args.data), TRAINING_NAMES, system_prompt)
+    examples, skipped = build_examples(tokenizer, conversations, args.max_length)
     print(f"학습 예시 {len(examples)}개 (너무 길어서 뺀 것 {skipped}개)")
     if not examples:
         p.error("학습할 예시가 없습니다.")

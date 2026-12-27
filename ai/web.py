@@ -33,6 +33,7 @@ def build_ui(answer):
         description="Qwen3.5-4B (Apache-2.0, © 2026 Alibaba Cloud) 를 추가 학습한 모델입니다. 틀린 답을 할 수 있어요.",
         examples=["너는 누구야?", "파이썬으로 숫자 맞히기 게임 짜줘", "재귀함수를 쉽게 설명해줘", "여행 계획 짜는 거 도와줘"],
         cache_examples=False,
+        api_name="chat",
     )
 
 
