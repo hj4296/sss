@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+const engineName = "llama-server.exe"
+
+// startHidden 은 검은 콘솔 창 없이 실행하고, 이 프로그램이 어떻게 꺼지든 엔진도 함께 꺼지게 묶습니다.
+func startHidden(cmd *exec.Cmd) error {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return nil // 묶지 못해도 정상 종료 때는 stopEngine 이 끕니다
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	if process, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(cmd.Process.Pid)); err == nil {
+		windows.AssignProcessToJobObject(job, process)
+		windows.CloseHandle(process)
+	}
+	return nil // job 핸들은 프로그램이 끝날 때 윈도우가 닫습니다
+}
+
+// openWindow 는 주소창이 없는 앱 모양 창으로 엽니다. 엣지나 크롬이 없으면 기본 브라우저를 씁니다.
+func openWindow(url string) {
+	for _, env := range []string{"ProgramFiles(x86)", "ProgramFiles", "LocalAppData"} {
+		for _, path := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
+			exe := filepath.Join(os.Getenv(env), path)
+			if _, err := os.Stat(exe); err != nil {
+				continue
+			}
+			profile := filepath.Join(dataDir(), "window")
+			if exec.Command(exe, "--app="+url, "--user-data-dir="+profile, "--window-size=1080,760",
+				"--no-first-run", "--no-default-browser-check", "--disable-background-mode").Start() == nil {
+				return
+			}
+		}
+	}
+	exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+}
+
+func showError(text string) {
+	message, _ := windows.UTF16PtrFromString(text)
+	title, _ := windows.UTF16PtrFromString("모아")
+	windows.MessageBox(0, message, title, windows.MB_OK|windows.MB_ICONERROR)
+}
