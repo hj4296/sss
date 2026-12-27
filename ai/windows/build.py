@@ -86,7 +86,8 @@ def main():
         z.writestr("Moa/사용법.txt", GUIDE.replace("\n", "\r\n").encode("utf-8-sig"))
         names = set(e.namelist())
         for name in sorted(names):
-            if name in ENGINE_FILES or name.startswith("ggml-cpu-"):
+            # 사파이어 래피즈(서버용 CPU) 파일은 뺍니다. 그런 CPU 에서는 다른 파일이 대신 쓰입니다
+            if name in ENGINE_FILES or (name.startswith("ggml-cpu-") and "sapphirerapids" not in name):
                 z.writestr(f"Moa/engine/{name}", e.read(name))
         missing = set(ENGINE_FILES) - names
         if missing:

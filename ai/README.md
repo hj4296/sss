@@ -5,7 +5,7 @@
 
 ## 윈도우 프로그램으로 쓰기 (추천)
 
-1. [Moa-windows.zip 받기](https://github.com/hj4296/sss/raw/claude/vigilant-thompson-qyc4y3/ai/download/Moa-windows.zip) (약 82MB) → 원하는 폴더에 **모두 압축 풀기**
+1. [Moa-windows.zip 받기](https://github.com/hj4296/sss/raw/claude/vigilant-thompson-qyc4y3/ai/download/Moa-windows.zip) (약 81MB) → 원하는 폴더에 **모두 압축 풀기**
 2. `Moa.exe` 더블클릭. "Windows의 PC 보호" 창이 뜨면 **추가 정보 → 실행** 을 누릅니다. 개인이 만든 프로그램이라 서명이 없어서 나오는 안내입니다.
 3. 처음 한 번만 AI 모델 3.0GB 를 받습니다. 그 뒤로는 인터넷 없이, 비용 없이 씁니다.
 
@@ -60,14 +60,14 @@ python windows/build.py
 | 파일 | 하는 일 |
 |---|---|
 | `config.py` | AI 이름(기본값 "모아"), 기반 모델, 성격. 이름은 다시 학습하지 않고 바꿀 수 있습니다 |
-| `data/seed.jsonl` | 직접 쓴 학습 대화 36개 |
+| `data/seed.jsonl` | 직접 쓴 학습 대화 49개 |
 | `train.py` → `merge.py` → `chat.py` | 학습 → 합치기 → 대화 |
 | `web.py`, `try.ipynb` | 브라우저 채팅창 |
 | `windows/` | 윈도우 프로그램 소스 (Go). `python windows/build.py` 로 zip 을 만듭니다 |
 | `download/Moa-windows.zip` | 완성된 윈도우 프로그램 |
 | `adapter/` | 학습 결과(LoRA) |
 | `space/`, `make_space.py` | 허깅페이스 Space(별도 사이트)로 올릴 파일 |
-| `tests/eval.py` | 코딩 8문제 + 일반 8문제 간이 점검 |
+| `tests/eval.py` | 코딩·계산·일반 24문제 간이 점검 |
 | `tests/smoke_test.py` | 초소형 모델로 전체 과정 점검 (GPU·인터넷 불필요) |
 | `LICENSE`, `NOTICE`, `THIRD_PARTY_LICENSES.md` | 라이선스와 출처 |
 

@@ -342,8 +342,8 @@ function setup(state) {
   };
   let body;
   if (state.phase === "need_runtime") {
-    body = [el("h1", { textContent: "윈도우 구성 요소가 하나 필요해요" }),
-      el("p", { textContent: "마이크로소프트의 Visual C++ 런타임이 이 컴퓨터에 없어요. 공식 설치 파일을 받아서 설치할게요. 관리자 확인 창이 뜨면 [예]를 눌러 주세요." }), go("설치하기")];
+    body = [el("h1", { textContent: "윈도우 구성 요소를 설치해야 해요" }),
+      el("p", { textContent: "마이크로소프트의 Visual C++ 런타임이 없거나 오래된 버전이에요. 공식 설치 파일을 받아서 설치할게요. 관리자 확인 창이 뜨면 [예]를 눌러 주세요." }), go("설치하기")];
   } else if (state.phase === "installing") {
     body = [el("h1", { textContent: "구성 요소를 설치하고 있어요" }), el("progress"), el("p", { className: "note", textContent: "관리자 확인 창이 뜨면 [예]를 눌러 주세요." })];
   } else if (state.phase === "need_model") {

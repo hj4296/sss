@@ -93,7 +93,7 @@ def math_passes(answer, expected):
     if not lines or found not in clean:
         return False
     first = lines[0].replace(",", "")
-    if len(first) < 30 and found not in first and re.search(r"\d.*(예요|이에요|입니다)", first):
+    if len(first) < 30 and found not in first and not re.search(r"[=×÷*/]|이면|니까", first) and re.search(r"\d.*(예요|이에요|입니다)", first):
         return False  # 틀린 결론부터 말한 답
     if any(found in b.replace(",", "") for b in bold):
         return True

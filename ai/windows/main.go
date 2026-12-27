@@ -102,6 +102,9 @@ func main() {
 	mux.HandleFunc("POST /api/chat", a.serveChat)
 	go func() { log.Println(http.Serve(listener, a.onlyLocal(mux))) }()
 
+	if info, err := os.Stat(a.modelPath() + ".part"); err == nil {
+		a.done.Store(info.Size())
+	}
 	if !runtimeReady() {
 		a.set("need_runtime", "")
 	} else if a.modelReady() {
@@ -455,6 +458,8 @@ func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 	if in.Think {
 		body["temperature"], body["top_p"] = 1.0, 0.95
 		body["max_tokens"] = answerTokens * 2
+		// 추가 학습은 짧은 답변 위주라 추론까지 짧아집니다. 깊게 생각할 때는 기반 모델 그대로 씁니다
+		body["lora"] = []map[string]any{{"id": 0, "scale": 0}}
 	}
 	response, err := a.call(r.Context(), "/v1/chat/completions", body)
 	if err != nil {

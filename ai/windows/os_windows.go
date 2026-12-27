@@ -3,6 +3,7 @@
 package main
 
 import (
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,18 +36,42 @@ func startHidden(cmd *exec.Cmd) error {
 	return nil // job 핸들은 프로그램이 끝날 때 윈도우가 닫습니다
 }
 
-// runtimeReady 는 엔진에 필요한 Visual C++ 런타임이 깔려 있는지 봅니다.
+// runtimeReady 는 엔진에 필요한 Visual C++ 런타임이 깔려 있고 충분히 새것인지 봅니다.
+// 14.40 보다 오래된 msvcp140.dll 에서는 새 컴파일러로 만든 엔진이 멈추거나 꺼질 수 있습니다.
 func runtimeReady() bool {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return true
 	}
-	for _, name := range []string{"vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"} {
+	for _, name := range []string{"vcruntime140.dll", "vcruntime140_1.dll"} {
 		if _, err := os.Stat(filepath.Join(system, name)); err != nil {
 			return false
 		}
 	}
-	return true
+	major, minor, err := fileVersion(filepath.Join(system, "msvcp140.dll"))
+	if err != nil {
+		log.Println("런타임 버전 확인 실패:", err)
+		return false
+	}
+	log.Printf("Visual C++ 런타임 %d.%d", major, minor)
+	return major > 14 || (major == 14 && minor >= 40)
+}
+
+func fileVersion(path string) (major, minor uint32, err error) {
+	size, err := windows.GetFileVersionInfoSize(path, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	data := make([]byte, size)
+	if err := windows.GetFileVersionInfo(path, 0, size, unsafe.Pointer(&data[0])); err != nil {
+		return 0, 0, err
+	}
+	var info *windows.VS_FIXEDFILEINFO
+	length := uint32(unsafe.Sizeof(*info))
+	if err := windows.VerQueryValue(unsafe.Pointer(&data[0]), `\`, unsafe.Pointer(&info), &length); err != nil {
+		return 0, 0, err
+	}
+	return info.FileVersionMS >> 16, info.FileVersionMS & 0xffff, nil
 }
 
 // runInstaller 는 마이크로소프트가 서명한 파일인지 확인한 뒤 설치합니다. 관리자 확인 창이 한 번 뜹니다.
