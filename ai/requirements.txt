@@ -1,0 +1,9 @@
+# 실제로 돌려 본 버전입니다.
+torch>=2.6
+transformers==5.27.1
+peft==0.22.0
+accelerate==1.16.0
+# 이미지 전처리(기반 모델의 프로세서)와 4비트 학습용
+pillow
+torchvision
+bitsandbytes==0.51.0; platform_system == "Linux"

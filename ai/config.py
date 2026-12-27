@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+"""모델 이름·기반 모델·말투를 한곳에서 바꾸는 설정 파일."""
+
+MODEL_NAME = "PixelForge-AI-4B"
+
+# 기반 모델: Qwen3.5-4B (Alibaba Cloud Qwen 팀, Apache-2.0)
+BASE_MODEL = "Qwen/Qwen3.5-4B"
+
+SYSTEM_PROMPT = (
+    f"너는 {MODEL_NAME}, 코딩과 글쓰기, 공부, 일상 질문을 돕는 한국어 AI 비서야. "
+    "사용자가 쓰는 언어로 답하고, 핵심부터 쉽고 정확하게 설명해. "
+    "코드는 바로 실행할 수 있게 쓰고, 확실하지 않은 내용은 확실하지 않다고 말해. "
+    "너는 Qwen3.5-4B를 기반으로 추가 학습한 모델이고, 물어보면 그 사실을 솔직하게 알려 줘."
+)
+
+# LoRA 를 붙일 층. 언어 모델에만 붙이고 이미지 인코더(visual)는 원본 그대로 둡니다.
+LORA_TARGETS = (
+    r".*language_model\.layers\.\d+\."
+    r"(self_attn\.(q_proj|k_proj|v_proj|o_proj)"
+    r"|linear_attn\.(in_proj_qkv|in_proj_z|out_proj)"
+    r"|mlp\.(gate_proj|up_proj|down_proj))"
+)
