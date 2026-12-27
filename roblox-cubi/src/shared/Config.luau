@@ -3,7 +3,10 @@
 	게임 설정. 숫자를 바꿀 때는 이 파일만 고치면 됩니다.
 	고친 뒤에는 `lune run tests/balance.luau` 로 성장 속도를 확인하세요.
 ]]
-export type Pass = { key: string, id: number, robux: number, name: string, desc: string, icon: string }
+export type Pass = {
+	key: string, id: number, robux: number, name: string, desc: string, icon: string,
+	cubi: string?, bonus: number?, color: { number }?, -- 전용 큐비일 때만
+}
 export type Product = {
 	key: string, id: number, robux: number, name: string, desc: string, icon: string,
 	minutes: number?, floor: number?, once: boolean?,
@@ -21,7 +24,15 @@ Config.Passes = {
 	{ key = "Collect", id = 0, robux = 149, name = "자동 수금", desc = "발판을 밟지 않아도 돈이 바로 들어와요", icon = "🧲" },
 	{ key = "Slots", id = 0, robux = 199, name = "자리 +4칸", desc = "섬에 큐비를 4마리 더 놓을 수 있어요", icon = "🏝️" },
 	{ key = "Hatch", id = 0, robux = 99, name = "빠른 부화", desc = "알이 2배 빨리 깨어나요", icon = "🥚" },
+	-- 전용 큐비: 섬 뒤 "왕의 무대"에 서는 거대한 캐릭터. 자리를 차지하지 않고, 도둑맞거나 환생으로 사라지지 않는다.
+	-- 뽑기 없이 원하는 것을 바로 산다. bonus = 섬 수입 보너스
+	{ key = "Kitsune", id = 0, robux = 399, name = "벚꽃 구미호", desc = "아홉 꼬리가 살랑이는 봄의 여왕", icon = "🌸", cubi = "kitsune", bonus = 0.1, color = { 255, 120, 176 } },
+	{ key = "Mecha", id = 0, robux = 699, name = "번개 메카", desc = "번개 대검을 든 거대 로봇", icon = "⚡", cubi = "mecha", bonus = 0.2, color = { 96, 244, 236 } },
+	{ key = "Aurora", id = 0, robux = 1299, name = "오로라 용왕", desc = "하늘을 덮는 오로라 날개의 왕", icon = "🌌", cubi = "aurora", bonus = 0.3, color = { 164, 112, 255 } },
 } :: { Pass }
+
+-- 스튜디오에서 테스트할 때 전용 큐비를 공짜로 미리 본다. (진짜 게임에서는 항상 꺼져 있다)
+Config.StudioPreview = true
 
 -- 돈 묶음은 "지금 내 수입의 몇 분치"라서 초반에도 후반에도 값어치가 같습니다.
 Config.Products = {

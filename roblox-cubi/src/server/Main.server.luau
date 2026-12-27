@@ -374,6 +374,10 @@ local function onJoin(player: Player)
 	stats.Parent = player
 
 	local session = PlayerData.load(player)
+	-- 오프라인 수입에 VIP 같은 효과가 들어가도록, 섬을 주기 전에 게임패스부터 확인한다.
+	Shop.loadPasses(session, function()
+		World.changed(session)
+	end)
 	if not player.Parent then
 		PlayerData.close(player)
 		return
@@ -395,9 +399,6 @@ local function onJoin(player: Player)
 	Steal.sendCarries(player)
 	Events.send(player)
 	World.sendProfile(session)
-	Shop.loadPasses(session, function()
-		World.changed(session)
-	end)
 	respawn(player)
 	if offline > 0 then
 		Rules.addEarnings(session.data, offline)
@@ -439,6 +440,10 @@ end
 Shop.start({
 	passChanged = function(session, pass)
 		World.toast(session.player, `{pass.icon} {pass.name} 구매 완료! 고마워요!`)
+		if pass.cubi then
+			World.effect(session.player, "Premium", { key = pass.key })
+			World.toastAll(`👑 {session.player.DisplayName}님의 섬에 전용 큐비 등장! {pass.icon} {pass.name}`)
+		end
 		World.changed(session)
 	end,
 	granted = function(session, product)

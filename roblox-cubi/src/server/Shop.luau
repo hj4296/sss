@@ -17,11 +17,17 @@ type Callbacks = {
 	granted: (PlayerData.Session, Config.Product) -> (),
 }
 
+-- 가진 게임패스를 모두 확인할 때까지 기다린다. (느리면 4초까지만, 늦게 온 답도 적용된다)
 function Shop.loadPasses(session: PlayerData.Session, onOwned: (Config.Pass) -> ())
+	local waiting = 0
 	for _, pass in Config.Passes do
-		if pass.id ~= 0 then
+		if pass.cubi and Config.StudioPreview and RunService:IsStudio() then
+			session.passes[pass.key] = true
+			onOwned(pass)
+		elseif pass.id ~= 0 then
+			waiting += 1
 			task.spawn(function()
-				for _ = 1, 3 do
+				for attempt = 1, 3 do
 					local ok, owns = pcall(function()
 						return MarketplaceService:UserOwnsGamePassAsync(session.player.UserId, pass.id)
 					end)
@@ -30,12 +36,17 @@ function Shop.loadPasses(session: PlayerData.Session, onOwned: (Config.Pass) -> 
 							session.passes[pass.key] = true
 							onOwned(pass)
 						end
-						return
+						break
 					end
-					task.wait(3)
+					task.wait(attempt)
 				end
+				waiting -= 1
 			end)
 		end
+	end
+	local start = os.clock()
+	while waiting > 0 and os.clock() - start < 4 do
+		task.wait(0.05)
 	end
 end
 

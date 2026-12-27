@@ -18,8 +18,9 @@ local Models = require(script.Parent.Models)
 export type SlotView = { id: string, mu: number, st: number, hatch: number, partner: boolean?, busy: boolean? }
 export type BaseView = {
 	owner: number, name: string, count: number, rebirths: number,
-	lock: number, cool: number, newbie: boolean, slots: { [string]: SlotView },
+	lock: number, cool: number, newbie: boolean, slots: { [string]: SlotView }, premium: { [string]: boolean },
 }
+type Giant = { pass: Config.Pass, frame: CFrame, anchor: BasePart, detail: string, body: Models.Body? }
 type View = {
 	plot: number, key: string, slot: SlotView, sign: string, frame: CFrame, phase: number,
 	anchor: BasePart, prompt: ProximityPrompt, board: BillboardGui, title: TextLabel, info: TextLabel, extra: TextLabel,
@@ -27,7 +28,10 @@ type View = {
 }
 type Egg = { n: number, id: string, mu: number, born: number, anchor: BasePart, bodies: { { body: Models.Body, offset: CFrame } } }
 
-local FULL_COUNT, FULL_RANGE, LITE_RANGE = 12, 75, 260
+-- 휴대폰에서는 자세한 모델을 덜 보여 준다.
+local TOUCH = game:GetService("UserInputService").TouchEnabled
+local FULL_COUNT, FULL_RANGE, LITE_RANGE = if TOUCH then 7 else 12, 75, 260
+local GIANT_COUNT, GIANT_RANGE = if TOUCH then 1 else 3, 130
 
 local player = Players.LocalPlayer
 local Action = ReplicatedStorage.Remotes.Action
@@ -40,6 +44,7 @@ local Scene = {
 }
 local folder: Folder
 local views: { [number]: { [string]: View } } = {}
+local giants: { [number]: { [string]: Giant } } = {}
 local eggs: { [number]: Egg } = {}
 local carried: { [number]: Models.Body } = {}
 local guards: { [number]: { body: Models.Body, target: Vector3, at: Vector3 } } = {}
@@ -191,8 +196,81 @@ local function createView(plot: number, key: string, slot: SlotView): View
 	return view
 end
 
+-- ───────────── 왕의 무대의 전용 큐비 ─────────────
+local function clearGiant(giant: Giant)
+	if giant.body then
+		giant.body.model:Destroy()
+		giant.body = nil
+	end
+	giant.detail = "none"
+end
+
+local function giantFrame(plot: number, cubi: string): CFrame
+	local place = Layout.Premium[cubi]
+	local x, z = Layout.toWorld(plot, place[1], place[2])
+	local _, side = Layout.plot(plot)
+	return CFrame.new(x, place[3], z) * CFrame.Angles(0, if side > 0 then 0 else math.pi, 0)
+end
+
+local function setGiants(plot: number, owned: { [string]: boolean })
+	local list = giants[plot] or {}
+	giants[plot] = list
+	for _, pass in Config.Passes do
+		local cubi = pass.cubi
+		local giant = list[pass.key]
+		if cubi and owned[pass.key] and not giant then
+			local frame = giantFrame(plot, cubi)
+			local tall = Models.height(cubi) * Layout.Premium[cubi][4]
+			local anchor = point(frame * CFrame.new(0, tall * 0.5, 0))
+			local board = billboard(anchor, tall * 0.5 + 3, 170)
+			board.Size = UDim2.fromScale(22, 6)
+			label(board, 0, 0.6, Color3.fromRGB(255, 232, 130)).Text = `{pass.icon} {pass.name}`
+			label(board, 0.6, 0.4, Color3.fromRGB(140, 250, 160)).Text = `섬 수입 +{math.floor((pass.bonus or 0) * 100 + 0.5)}%`
+			list[pass.key] = { pass = pass, frame = frame, anchor = anchor, detail = "none", body = nil }
+		elseif giant and not owned[pass.key] then
+			clearGiant(giant)
+			giant.anchor:Destroy();
+			(list :: any)[pass.key] = nil
+		end
+	end
+end
+
+function Scene.giantPosition(key: string): Vector3?
+	local giant = giants[Scene.myPlot] and giants[Scene.myPlot][key]
+	return if giant then giant.frame.Position else nil
+end
+
+local function refreshGiants(eye: Vector3)
+	local list = {}
+	for _, group in giants do
+		for _, giant in group do
+			table.insert(list, { giant = giant, distance = (giant.frame.Position - eye).Magnitude })
+		end
+	end
+	table.sort(list, function(a, b)
+		return a.distance < b.distance
+	end)
+	for i, item in list do
+		local giant = item.giant
+		local want = if item.distance > 420 then "none" elseif i <= GIANT_COUNT and item.distance < GIANT_RANGE then "full" else "lite"
+		if want ~= giant.detail then
+			clearGiant(giant)
+			giant.detail = want
+			local cubi = giant.pass.cubi
+			if want ~= "none" and cubi then
+				local body = Models.make(cubi, want, 1, Layout.Premium[cubi][4])
+				body.root.CFrame = giant.frame
+				body.model.Parent = folder
+				giant.body = body
+				return -- 커서 한 번에 하나씩만 만든다.
+			end
+		end
+	end
+end
+
 function Scene.setBase(plot: number, base: BaseView)
 	Scene.bases[plot] = base
+	setGiants(plot, base.premium)
 	views[plot] = views[plot] or {}
 	for key in table.clone(views[plot]) do
 		if not base.slots[key] then
@@ -473,11 +551,20 @@ function Scene.start()
 				end
 			end
 		end
+		for _, group in giants do
+			for _, giant in group do
+				if giant.body and giant.detail == "full" then
+					Models.animate(giant.body, giant.frame, time, giant.frame.Position.X)
+				end
+			end
+		end
 		slow += dt
 		if slow > 0.25 then
 			slow = 0
 			local camera = workspace.CurrentCamera
-			refreshBodies(if camera then camera.CFrame.Position else Vector3.zero)
+			local eye = if camera then camera.CFrame.Position else Vector3.zero
+			refreshBodies(eye)
+			refreshGiants(eye)
 			updateGates(time)
 		end
 	end)

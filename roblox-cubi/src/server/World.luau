@@ -120,7 +120,14 @@ local function baseView(base: Base): any
 		slots[key] = { id = slot.id, mu = slot.mu, st = slot.st, hatch = slot.hatch, partner = slot.partner, busy = slot.busy }
 	end
 	local owner = base.owner
+	local premium = {}
+	for _, pass in Config.Passes do
+		if pass.cubi and owner and owner.passes[pass.key] then
+			premium[pass.key] = true
+		end
+	end
 	return {
+		premium = premium,
 		owner = if owner then owner.player.UserId else 0,
 		name = if owner then owner.player.DisplayName else "로봇",
 		count = if owner then Rules.slotCount(owner.data, owner.passes) else Config.BotSlots,

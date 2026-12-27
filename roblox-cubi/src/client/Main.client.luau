@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 local Format = require(Shared:WaitForChild("Format"))
 local Layout = require(Shared:WaitForChild("Layout"))
 local Models = require(script.Parent.Models)
@@ -110,6 +111,19 @@ local effects: { [string]: (any) -> () } = {
 	Rebirth = function(info)
 		Fx.play("Hatch")
 		Hud.notice("♻️ 환생 성공!", `{info.rebirths}번째 환생을 축하해요!\n이제 돈을 더 빨리 벌고 새로운 큐비를 만날 수 있어요.`)
+	end,
+	Premium = function(info)
+		Fx.play("Hatch")
+		Fx.shake(1.2)
+		local at = Scene.giantPosition(info.key)
+		if at then
+			Fx.burst(at + Vector3.new(0, 12, 0), Color3.fromRGB(255, 226, 120), 80)
+		end
+		for _, pass in Config.Passes do
+			if pass.key == info.key then
+				Hud.notice(`{pass.icon} {pass.name}`, `전용 큐비가 내 섬에 나타났어요!\n섬 뒤 "왕의 무대"에서 만나 보세요.\n\n도둑맞지 않고, 환생해도 항상 함께해요.`)
+			end
+		end
 	end,
 	Knock = function(info)
 		Fx.knock(info.direction)

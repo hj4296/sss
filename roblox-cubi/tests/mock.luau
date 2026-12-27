@@ -368,6 +368,7 @@ function Mock.boot(stores, configure)
 	end })
 	extend(service("MarketplaceService"), {
 		UserOwnsGamePassAsync = function(_, _, id)
+			task.wait(0.3) -- 진짜처럼 답이 늦게 온다.
 			return Mock.ownedPasses[id] == true
 		end,
 		PromptProductPurchase = function(_, _, id)

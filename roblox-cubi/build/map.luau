@@ -182,6 +182,12 @@ for _, side in { -1, 1 } do -- 둥근 산 모양 터널
 	end
 end
 
+local function star2(x, y, z, r, c) -- 바닥에 놓인 별
+	for i = 0, 2 do
+		local t = math.rad(i * 120)
+		box(x + math.cos(t) * r * 0.45, y, z + math.sin(t) * r * 0.45, r, 0.08, r * 0.34, c, { rot = { 0, -math.deg(t), 0 } })
+	end
+end
 -- ───────────── 플레이어 섬 8개 ─────────────
 local COLORS = { rgb(255, 142, 150), rgb(255, 186, 104), rgb(255, 222, 104), rgb(142, 220, 124), rgb(108, 214, 226), rgb(124, 172, 255), rgb(184, 148, 255), rgb(255, 156, 220) }
 local plots = folder("Plots")
@@ -242,6 +248,47 @@ for i = 1, Layout.Plots do
 	-- 잠금 상태를 보여 주는 문 (클라이언트가 켜고 끈다)
 	local shield = box(0, 5.6, 0.2, 15, 10.4, 0.5, rgb(255, 110, 130), { name = "Shield", mat = "ForceField", transparency = 1, noShadow = true })
 	shield.CanCollide = false
+	-- 왕의 무대: 섬 뒤로 이어진, 전용 큐비가 서는 곳
+	local S = Layout.StageDepth
+	local mid = D + S / 2
+	plate(0, Y + 0.1, mid, 52, 2.4, S, 9, light(c, 0.35), { solid = true, name = "Stage" })
+	plate(0, Y + 0.25, mid, 47.5, 0.3, S - 4.5, 7, dark(c, 0.3))
+	oval(0, -5, mid + 5, 46, 18, S - 4, rgb(164, 118, 96), { name = "Cliff" })
+	for j = 0, 7 do -- 바닥의 별
+		local t = j * 2.4
+		star2(math.cos(t) * (8 + j * 1.7), Y + 0.45, mid + math.sin(t) * (6 + j * 1.2), 0.9, light(c, 0.5))
+	end
+	for _, pass in Config.Passes do
+		local spot = pass.cubi and Layout.Premium[pass.cubi]
+		if spot then
+			local tint = Color3.fromRGB(pass.color[1], pass.color[2], pass.color[3])
+			local sx, sz, top, r = spot[1], spot[2], spot[3], if pass.cubi == "aurora" then 11 else 8
+			if top > 4 then
+				disc(sx, top * 0.45, sz, r + 2.4, top * 0.45, light(c, 0.6), { solid = true, name = "Stage" })
+			end
+			disc(sx, top - 0.5, sz, r + 0.7, top - 0.9, WHITE, { solid = true, name = "Stage" })
+			disc(sx, top - 0.3, sz, r + 0.35, 0.5, GOLD, { mat = "Metal", reflect = 0.12 })
+			disc(sx, top, sz, r, 0.7, dark(c, 0.45), { solid = true, name = "Stage" })
+			ring(sx, top + 0.02, sz, r - 0.8, 0.2, tint, { mat = "Neon", n = 18 })
+			-- 이름표
+			local py, pz = top * 0.5 + 0.35, sz - r - (if top > 4 then 2.5 else 0.8)
+			box(sx, py, pz, 11, 2.4, 0.7, GOLD, { mat = "Metal", reflect = 0.1 })
+			local plaque = box(sx, py, pz - 0.38, 10.4, 1.9, 0.06, rgb(44, 40, 84), { name = "Plaque" })
+			local g = surface(plaque, "Front", "Gui", 520, 95)
+			text(g, "Name", 0, 0, 520, 56, `{pass.icon} {pass.name}`, 46)
+			text(g, "Info", 0, 54, 520, 38, `섬 수입 +{math.floor(pass.bonus * 100 + 0.5)}%`, 30, rgb(255, 226, 120))
+		end
+	end
+	for _, k in { -1, 1 } do -- 무대 양옆의 수정 기둥
+		for j = 0, 1 do
+			local z0 = D + 4 + j * 28
+			capsule(V(k * 24.4, 0.8, z0), V(k * 24.4, 4.6, z0), 1.5, WHITE)
+			ring(k * 24.4, 4.4, z0, 0.9, 0.34, GOLD, { mat = "Metal", n = 8 })
+			Kit.crystal(V(k * 24.4, 5, z0), V(k * 24.4, 8.4, z0), 1.2, c, { mat = "Neon" })
+		end
+	end
+	local back = box(0, 5, D + S - 0.4, 52, 10, 0.8, WHITE, { solid = true, name = "Wall", transparency = 1, noShadow = true })
+	back.CanQuery = false
 	at(px, 0, side * Layout.Street, 0)
 	if (i - 1) % 4 < 3 then
 		topiary(px + 30, side * 27, COLORS[(i % 8) + 1]:Lerp(rgb(92, 198, 98), 0.72))
@@ -265,7 +312,7 @@ for _, side in { -1, 1 } do
 		end
 	end
 	for x = -200, 200, 22 do
-		do
+		if math.abs(x) > 126 then -- 가운데에는 왕의 무대가 있다.
 			tree(x + rnd(-5, 5), side * rnd(90, 94), rnd(0.8, 1.15))
 		end
 	end

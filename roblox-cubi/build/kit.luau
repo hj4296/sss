@@ -17,7 +17,7 @@ local function aim(at, target)
 	return CFrame.new(at.X, at.Y, at.Z, right.X, up.X, back.X, right.Y, up.Y, back.Y, right.Z, up.Z, back.Z)
 end
 
-local Kit = { lite = false, parent = nil, frame = CFrame.new(), base = {} }
+local Kit = { lite = false, over = 1.9, parent = nil, frame = CFrame.new(), base = {} }
 Kit.UP = CFrame.Angles(0, 0, math.pi / 2)
 
 local function mix(a, b, t)
@@ -180,7 +180,7 @@ function Kit.curve(a, m, b, d0, d1, c, o)
 		local p = a * (1 - t) ^ 2 + m * (2 * t * (1 - t)) + b * t ^ 2
 		local q = (m - a) * (2 * (1 - t)) + (b - m) * (2 * t)
 		local k = d0 + (d1 - d0) * t
-		local long = ((m - a).Magnitude + (b - m).Magnitude) / n * 1.9
+		local long = ((m - a).Magnitude + (b - m).Magnitude) / n * (if Kit.lite then 1.9 else Kit.over)
 		local color = if o.tip then mix(c, o.tip, t) else c
 		local cf = aim(p, p + q)
 		local oo = table.clone(o)

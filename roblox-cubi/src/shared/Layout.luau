@@ -23,6 +23,13 @@ Layout.Zones = { { -420, 60, 900 }, { 0, 60, 900 }, { 420, 60, 900 } } -- 탐험
 Layout.Nests = { {}, {}, {} } :: { { number } } -- 아래에서 채운다: 둥지 위치
 Layout.NestForward = { 176, 186, 196 }
 Layout.NestHeight = { 14, 18, 24 }
+-- 전용 큐비가 서는 곳 (섬 좌표): { 좌우, 안쪽으로, 받침 높이, 크기 배율 }
+Layout.StageDepth = 38 -- 섬 뒤로 이어지는 "왕의 무대" 길이
+Layout.Premium = {
+	kitsune = { -14, 71, 2.5, 1.5 },
+	mecha = { 14, 71, 2.5, 1.5 },
+	aurora = { 0, 88, 7, 1.9 },
+} :: { [string]: { number } }
 for i, z in Layout.Zones do
 	Layout.Nests[i] = { z[1], z[2] + Layout.NestHeight[i], z[3] - Layout.NestForward[i] }
 end

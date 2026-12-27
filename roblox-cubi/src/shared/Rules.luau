@@ -85,12 +85,24 @@ local function upgrade(data: Data, key: string): number
 end
 Rules.upgradeValue = upgrade
 
+-- 가지고 있는 전용 큐비의 수입 보너스 합
+function Rules.premiumBonus(passes: Passes): number
+	local total = 0
+	for _, pass in Config.Passes do
+		if pass.bonus and passes[pass.key] then
+			total += pass.bonus
+		end
+	end
+	return total
+end
+
 function Rules.multiplier(data: Data, passes: Passes): number
 	return (1 + Config.RebirthBonus * data.rebirths)
 		* (1 + upgrade(data, "income"))
 		* (1 + Config.IndexBonus * data.indexClaimed)
 		* (if passes.Double then 2 else 1)
 		* (if passes.Vip then 1.25 else 1)
+		* (1 + Rules.premiumBonus(passes))
 end
 
 -- 부화가 끝난 큐비 전체의 초당 수입

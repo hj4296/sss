@@ -120,6 +120,18 @@ local left = e("Frame", "Left", {
 	sideButton("Home", 1, 2, "🏝️", "내 섬", GREEN),
 })
 
+-- ───────────── 오른쪽: 전용 큐비 (휴대폰의 이동/점프 버튼과 겹치지 않는 자리) ─────────────
+local right = e("Frame", "Right", {
+	AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -14, 0.6, 0), Size = UDim2.fromOffset(188, 62), BackgroundTransparency = 1,
+}, {
+	autoScale(),
+	e("TextButton", "Premium", with(px(0, 0, 188, 62), { BackgroundColor3 = rgb(255, 190, 46) }), {
+		corner(20), stroke(3.5, rgb(255, 246, 190)),
+		label("Icon", 8, 6, 46, 50, "👑", 34),
+		label("Title", 52, 6, 130, 50, "전용 큐비", 22, { FontFace = BLACK, TextColor3 = rgb(92, 46, 0) }),
+	}),
+})
+
 -- ───────────── 아래: 지금 할 일 안내 ─────────────
 local guide = e("Frame", "Guide", {
 	AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -84), Size = UDim2.fromOffset(520, 46), BackgroundColor3 = rgb(255, 224, 110), Visible = false,
@@ -193,6 +205,22 @@ local shop = window("ShopWindow", 780, 520, "🛒 상점", PINK, {
 		button("Buy", 14, 124, 198, 42, "", GREEN, 19),
 	}),
 })
+
+local premiumCards = {
+	label("Info", 24, 66, 752, 30, "섬 뒤 왕의 무대에 서는 거대한 큐비! 도둑맞지 않고 환생해도 그대로예요.", 17, { TextColor3 = rgb(255, 236, 170) }),
+}
+for i, tint in { rgb(255, 120, 176), rgb(70, 214, 226), rgb(164, 112, 255) } do
+	table.insert(premiumCards, e("Frame", "Card" .. i, with(px(24 + (i - 1) * 254, 104, 244, 388), { BackgroundColor3 = CARD }), {
+		corner(22), stroke(4, tint),
+		e("Frame", "Back", with(px(10, 10, 224, 218), { BackgroundColor3 = rgb(30, 30, 74) }), { corner(18) }),
+		viewport("View", 10, 10, 224, 218),
+		label("Title", 6, 232, 232, 34, "", 23, { FontFace = BLACK }),
+		label("Desc", 10, 264, 224, 30, "", 15, { TextColor3 = MUTED }),
+		label("Bonus", 10, 294, 224, 30, "", 19, { TextColor3 = rgb(130, 245, 150), FontFace = BLACK }),
+		button("Buy", 22, 330, 200, 48, "", GREEN, 21),
+	}))
+end
+local premium = window("PremiumWindow", 800, 510, "👑 전용 큐비", rgb(235, 160, 30), premiumCards)
 
 local tabs = {}
 for i, info in { { "일반", CARD }, { "황금", CARD }, { "다이아", CARD }, { "무지개", CARD } } do
@@ -274,7 +302,7 @@ local confirm = window("ConfirmWindow", 460, 260, "확인", rgb(105, 116, 170), 
 })
 
 local gui = e("ScreenGui", "HUD", { ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 5 }, {
-	top, left, guide, toasts, shop, index, rebirth, upgrade, questWindow, manage, notice, confirm,
+	top, left, right, guide, toasts, shop, premium, index, rebirth, upgrade, questWindow, manage, notice, confirm,
 })
 
 fs.writeDir("assets")

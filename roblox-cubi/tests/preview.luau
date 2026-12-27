@@ -1,6 +1,7 @@
 --[[ 게임 장면을 그림으로 확인하기 위한 파트 목록 저장:  lune run tests/preview.luau
 	접속한 뒤 섬에 큐비를 채우고, 클라이언트가 만든 모델을 build/out/scene.json 으로 내보낸다. ]]
 local fs = require("@lune/fs")
+local process = require("@lune/process")
 local serde = require("@lune/serde")
 local Mock = require("./mock")
 local CFrame = Mock.roblox.CFrame
@@ -20,12 +21,18 @@ for k = 1, 12 do
 	mine.data.slots[tostring(k)] = { id = info.id, mu = ({ 1, 1, 2, 1, 1, 1, 1, 1, 3, 4, 1, 1 })[k], st = 1, hatch = 0, pend = 1000 }
 end
 mine.data.slots["13"] = { id = list[15].id, mu = 2, st = 1, hatch = Mock.now + 999, pend = 0, egg = true }
+mine.passes.Kitsune, mine.passes.Mecha, mine.passes.Aurora = true, true, true
+for k in mine.data.slots do
+	if process.args[1] == "stage" and tonumber(k) > 4 then
+		mine.data.slots[k] = nil
+	end
+end
 World.changed(mine)
 if game then
 	Events.begin("boss")
 end
 local x = mine.plot
-workspace.CurrentCamera.CFrame = CFrame.new(-30, 14, 40)
+workspace.CurrentCamera.CFrame = CFrame.new(-30, 20, 60)
 for _ = 1, 6 do
 	Mock.step(4)
 end

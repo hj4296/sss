@@ -9,7 +9,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Monsters = require(ReplicatedStorage.Shared.Monsters)
 
 export type Wing = { weld: Weld, base: CFrame, side: number }
-export type Body = { model: Model, root: BasePart, wings: { Wing }, orbit: Weld?, orbitBase: CFrame }
+export type Body = { model: Model, root: BasePart, wings: { Wing }, orbit: Weld?, orbitBase: CFrame, calm: boolean }
 
 local SPARKLE = "rbxasset://textures/particles/sparkles_main.dds"
 local source = ReplicatedStorage:WaitForChild("Models")
@@ -17,6 +17,12 @@ local lite = source:WaitForChild("Lite")
 local Models = {}
 local templates: { [string]: Model } = {}
 local mainColors: { [string]: Color3 } = {}
+local premium: { [string]: Config.Pass } = {}
+for _, pass in Config.Passes do
+	if pass.cubi then
+		premium[pass.cubi] = pass
+	end
+end
 
 local function rgb(c: { number }): Color3
 	return Color3.fromRGB(c[1], c[2], c[3])
@@ -113,7 +119,7 @@ function Models.make(id: string, detail: string, mu: number, scale: number): Bod
 	local model = template(id, detail, scale):Clone()
 	local root = model:FindFirstChild("Root") :: BasePart
 	paint(model, mu)
-	local body: Body = { model = model, root = root, wings = {}, orbit = nil, orbitBase = CFrame.new() }
+	local body: Body = { model = model, root = root, wings = {}, orbit = nil, orbitBase = CFrame.new(), calm = premium[id] ~= nil }
 	for _, name in { "WingL", "WingR", "Orbit" } do
 		local group = model:FindFirstChild(name)
 		local pivot = group and group:FindFirstChild("Pivot")
@@ -134,6 +140,10 @@ function Models.make(id: string, detail: string, mu: number, scale: number): Bod
 		if info.rarity >= 5 then
 			sparkle(root, Models.rarityColor(id), info.rarity * 2, 0.9)
 		end
+	end
+	local pass = premium[id]
+	if pass and pass.color and detail == "full" then
+		sparkle(root, rgb(pass.color), 16, 1.8)
 	end
 	return body
 end
@@ -161,10 +171,17 @@ end
 
 -- 살아 있는 것처럼 통통, 날갯짓, 궤도 회전
 function Models.animate(body: Body, base: CFrame, t: number, phase: number)
-	local wave = math.sin(t * 2.6 + phase)
-	body.root.CFrame = base * CFrame.new(0, math.abs(wave) * 0.32, 0) * CFrame.Angles(0, 0, wave * 0.035)
+	local swing = 0.28
+	if body.calm then -- 거대한 전용 큐비는 통통 튀지 않고 느리고 웅장하게 움직인다.
+		t *= 0.36
+		swing = 0.15
+		body.root.CFrame = base * CFrame.new(0, 0.25 + math.sin(t * 2.6 + phase) * 0.25, 0)
+	else
+		local wave = math.sin(t * 2.6 + phase)
+		body.root.CFrame = base * CFrame.new(0, math.abs(wave) * 0.32, 0) * CFrame.Angles(0, 0, wave * 0.035)
+	end
 	for _, wing in body.wings do
-		wing.weld.C0 = wing.base * CFrame.Angles(0, 0, wing.side * (0.12 + math.sin(t * 5 + phase) * 0.28))
+		wing.weld.C0 = wing.base * CFrame.Angles(0, 0, wing.side * (swing * 0.4 + math.sin(t * 5 + phase) * swing))
 	end
 	if body.orbit then
 		body.orbit.C0 = body.orbitBase * CFrame.Angles(0, t * 0.7, 0)

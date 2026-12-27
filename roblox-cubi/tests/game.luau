@@ -69,6 +69,11 @@ end
 local stores = {}
 local function configure(config)
 	config.Passes[1].id, config.Passes[2].id = 11, 12
+	for i, pass in config.Passes do
+		if pass.cubi and pass.key ~= "Mecha" then -- 메카는 "준비 중"으로 남긴다.
+			pass.id = 30 + i
+		end
+	end
 	for i, product in config.Products do
 		product.id = 20 + i
 	end
@@ -440,7 +445,7 @@ do
 			end
 		end
 	end
-	check("상품 카드가 모두 보임", cards == #Config.Passes + #Config.Products, cards)
+	check("상품 카드가 모두 보임 (전용 큐비는 따로)", cards == #Config.Passes - 3 + #Config.Products, cards)
 	check("번호 없는 상품은 준비 중", waiting.Buy.Text == "준비 중", waiting.Buy.Text)
 	Mock.click(waiting.Buy)
 	check("준비 중 상품은 결제창이 안 뜸", #Mock.prompts == 0)
@@ -494,6 +499,63 @@ Mock.step(0.3)
 check("게임패스 바로 적용", mine.passes[Config.Passes[1].key] == true)
 World.boostUntil = 0
 noErrors("상점")
+
+print("▶ 전용 큐비")
+do
+	local kitsune, mecha, aurora
+	for _, pass in Config.Passes do
+		if pass.key == "Kitsune" then
+			kitsune = pass
+		elseif pass.key == "Mecha" then
+			mecha = pass
+		elseif pass.key == "Aurora" then
+			aurora = pass
+		end
+	end
+	local function giants()
+		local n = 0
+		for _, m in cubis:GetChildren() do
+			if m.ClassName == "Model" and (m.Name == "kitsune" or m.Name == "mecha" or m.Name == "aurora") then
+				n += 1
+			end
+		end
+		return n
+	end
+	check("진짜 게임에서는 공짜로 안 줌", not mine.passes.Kitsune and giants() == 0)
+	Mock.click(hud.Right.Premium)
+	Mock.step(0.5)
+	dump(hud, "premium")
+	local window = hud.PremiumWindow
+	check("전용 큐비 창", window.Visible and window.Card1.Title.Text == "🌸 벚꽃 구미호" and window.Card3.Buy.Text == "R$ 1299", window.Card3.Buy.Text)
+	check("그림이 들어 있음", #window.Card3.View:GetChildren() == 2)
+	local asked = #Mock.prompts
+	Mock.click(window.Card2.Buy)
+	check("준비 중이면 결제창이 안 뜸", #Mock.prompts == asked and window.Card2.Buy.Text == "준비 중")
+	Mock.click(window.Card1.Buy)
+	check("구매 버튼은 결제창 한 번", #Mock.prompts == asked + 1 and Mock.prompts[asked + 1] == kitsune.id)
+	Mock.click(window.Close)
+	local rate = Rules.multiplier(mine.data, mine.passes)
+	workspace.CurrentCamera.CFrame = CFrame.new(at(me))
+	Mock.fire(market, "PromptGamePassPurchaseFinished", me, kitsune.id, false)
+	Mock.step(0.3)
+	check("취소하면 안 줌", not mine.passes.Kitsune)
+	Mock.fire(market, "PromptGamePassPurchaseFinished", me, kitsune.id, true)
+	Mock.fire(market, "PromptGamePassPurchaseFinished", me, aurora.id, true)
+	Mock.step(1.5)
+	check("사면 왕의 무대에 나타남", giants() == 2, giants())
+	check("수입 보너스 +40%", math.abs(Rules.multiplier(mine.data, mine.passes) / rate - 1.4) < 0.001)
+	check("등장 안내 창", hud.NoticeWindow.Visible)
+	Mock.click(hud.NoticeWindow.Ok)
+	Mock.fire(market, "PromptGamePassPurchaseFinished", other, aurora.id, true)
+	Mock.step(1.5)
+	check("다른 사람의 전용 큐비도 보임", giants() == 3, giants())
+	check("자리를 차지하지 않음", Rules.slotCount(mine.data, mine.passes) == Config.BaseSlots + 1)
+	local before = mine.data.cash
+	send(other, "steal", { plot = mine.plot, key = "Kitsune" })
+	send(me, "sell", "Kitsune")
+	check("훔치거나 팔 수 없음", mine.passes.Kitsune and math.abs(mine.data.cash - before) < 1e5)
+end
+noErrors("전용 큐비")
 
 print("▶ 이벤트와 보스")
 Events.begin("meteor")
@@ -597,13 +659,19 @@ check("서버가 닫힐 때 저장되고 잠금이 풀림", saved.data.cash >= 5
 noErrors("퇴장")
 Mock.now += 3600
 game, workspace = Mock.boot(stores, configure)
+for _, pass in Mock.config.Passes do
+	Mock.ownedPasses[pass.id] = pass.id ~= 0 and (pass.cubi ~= nil or pass.key == "Double" or pass.key == "Vip") -- 로블록스가 기억하는 구매 기록
+end
 me = Mock.join(1, true)
 Mock.step(2)
 server = game:GetService("ServerScriptService").Server
 mine = module(server.PlayerData).get(me)
 check("큐비가 그대로 있음", count(mine.data.slots) == slots, `{count(mine.data.slots)}/{slots}`)
 check("환생 횟수 유지", mine.data.rebirths == 1)
-check("한 시간 오프라인 수입을 받음", mine.data.cash > 5000 + rate * 0.2 * 3600, mine.data.cash)
+check("오프라인 수입에 VIP와 패스 효과가 모두 들어감", mine.data.cash > 5000 + rate * 0.9 * 3600, `{mine.data.cash} / {rate * 3600}`)
+check("전용 큐비는 다시 접속해도 확인 후 나타남", (function()
+	return mine.passes.Kitsune == true and mine.passes.Aurora == true
+end)())
 check("오프라인 안내 창", me.PlayerGui.HUD.NoticeWindow.Visible)
 dump(me.PlayerGui.HUD, "offline")
 noErrors("재접속")

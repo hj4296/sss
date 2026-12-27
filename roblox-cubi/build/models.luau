@@ -1365,6 +1365,580 @@ function make.emperor()
 	end)
 end
 
+-- ───────────── 전용 큐비 (로벅스) ─────────────
+-- 섬 뒤 "왕의 무대"에 서는 거대한 캐릭터. 여기서는 키 15 정도로 만들고 게임에서 2배 넘게 키운다.
+local premium = {}
+-- 굵기가 변하는 부드러운 줄기 (풍성한 꼬리, 목). width(t), color(t), side(t) = 겉면을 덮을 때 쓰는 함수
+local function trunk(a, m, b, n, width, color, o)
+	o = table.clone(o or {})
+	local flat, long = o.flat or 1, o.long or 1
+	o.flat, o.long = nil, nil
+	if Kit.lite then
+		n = math.max(4, n // 3)
+	end
+	local previous = a
+	local reach = ((m - a).Magnitude + (b - m).Magnitude) / n
+	for i = 0, n - 1 do
+		local t = i / (n - 1)
+		local p = a * (1 - t) ^ 2 + m * (2 * t * (1 - t)) + b * t ^ 2
+		local q = (m - a) * (2 * (1 - t)) + (b - m) * (2 * t)
+		local w = width(t)
+		local yaw, pitch = math.atan2(-q.X, -q.Z), math.atan2(q.Y, math.sqrt(q.X ^ 2 + q.Z ^ 2))
+		oval(p.X, p.Y, p.Z, w, w * flat, math.max(w * long, reach * 3.6), color(t), rot(math.deg(pitch), 0, 0, o)).CFrame = CFrame.new(p) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+		previous = p
+	end
+	return previous
+end
+local function gradient(list)
+	return function(t)
+		local x = math.clamp(t, 0, 1) * (#list - 1)
+		local i = math.min(math.floor(x), #list - 2)
+		return mix(list[i + 1], list[i + 2], x - i)
+	end
+end
+-- 벚꽃 한 송이 (정면을 봄)
+local function blossom(x, y, z, s, c, o)
+	for i = 0, 4 do
+		local t = rad(90 + i * 72)
+		oval(x + math.cos(t) * s * 0.42, y + math.sin(t) * s * 0.42, z, s * 0.56, s * 0.66, s * 0.2, c, rot(0, 0, 90 + i * 72 + 90, o))
+	end
+	if not Kit.lite then
+		for i = 0, 4 do
+			local t = rad(126 + i * 72)
+			ball(x + math.cos(t) * s * 0.2, y + math.sin(t) * s * 0.2, z - s * 0.12, s * 0.11, GOLD)
+		end
+	end
+	ball(x, y, z - s * 0.08, s * 0.24, rgb(255, 232, 130))
+end
+-- 크고 깊은 눈: 여러 겹의 홍채와 반짝임
+local function jewelEyes(y, z, gap, s, c1, c2, o)
+	o = o or {}
+	pair(function(k)
+		local x = k * gap
+		oval(x, y, z + 0.04, s * 1.2, s * 1.3, 0.3, WHITE)
+		oval(x, y, z - 0.03, s * 1.02, s * 1.18, 0.3, INK)
+		oval(x, y - s * 0.06, z - 0.09, s * 0.86, s * 0.98, 0.28, c1)
+		oval(x, y - s * 0.24, z - 0.13, s * 0.68, s * 0.56, 0.26, c2, GLOW)
+		oval(x, y + s * 0.02, z - 0.17, s * 0.4, s * 0.58, 0.24, INK)
+		oval(x + s * 0.2, y + s * 0.3, z - 0.22, s * 0.36, s * 0.4, 0.2, WHITE, GLOW)
+		oval(x - s * 0.2, y - s * 0.3, z - 0.21, s * 0.18, s * 0.18, 0.18, WHITE, GLOW)
+		oval(x + s * 0.24, y - s * 0.12, z - 0.21, s * 0.1, s * 0.1, 0.16, WHITE, GLOW)
+		if o.liner then -- 눈꼬리 화장
+			curve(V(x - k * s * 0.5, y + s * 0.52, z - 0.1), V(x + k * s * 0.1, y + s * 0.84, z - 0.12), V(x + k * s * 0.92, y + s * 0.62, z + 0.12), s * 0.12, s * 0.17, INK, { n = 9 })
+			curve(V(x + k * s * 0.6, y + s * 0.42, z - 0.06), V(x + k * s * 0.95, y + s * 0.44, z), V(x + k * s * 1.24, y + s * 0.94, z + 0.2), s * 0.2, s * 0.05, o.liner, { n = 7 })
+		end
+	end)
+end
+
+function premium.kitsune()
+	local w, p, m, d, g = rgb(255, 247, 250), rgb(255, 176, 208), rgb(246, 84, 148), rgb(150, 34, 96), GOLD
+	local fire = rgb(255, 150, 214)
+	-- 아홉 꼬리: 흰색에서 진분홍으로, 끝은 불꽃
+	local tint = gradient({ w, w, rgb(255, 214, 230), p, m })
+	local function ninetail(i)
+		local a = rad(i * 21)
+		local dir = V(math.sin(a), math.cos(a), 0)
+		local long = 11.4 - math.abs(i) * 0.55
+		local base, mid = V(dir.X * 0.6, 2.4, 2), V(dir.X * long * 0.72, 2.2 + dir.Y * long * 0.28, 4.6)
+		local tip = V(dir.X * long * 0.98, 3 + dir.Y * long * 1.04, 3.2 - math.abs(i) * 0.1)
+		trunk(base, mid, tip, 22, function(t)
+			return 0.75 + 2.15 * math.sin(math.min(1, t * 1.02) ^ 0.85 * math.pi) ^ 0.8 * (1 - t * 0.12)
+		end, tint, { name = "Skin", long = 2 })
+		-- 털결
+		for j = 0, 3 do
+			local t = 0.42 + j * 0.13
+			local at = base * (1 - t) ^ 2 + mid * (2 * t * (1 - t)) + tip * t ^ 2
+			oval(at.X, at.Y, at.Z - 1.18 + j * 0.06, 0.5, 1.7, 0.3, tint(t + 0.24), rot(0, 0, -i * 21 * (0.8 + t * 0.2)))
+		end
+		curve(tip - dir * 0.7, tip + dir * 0.7 + V(0.3, 0, 0), tip + dir * 2.1, 1.3, 0.12, m, { n = 16, mat = "Neon", name = "Glow", tip = rgb(255, 226, 240) })
+		local t = 0.86
+		local at = base * (1 - t) ^ 2 + mid * (2 * t * (1 - t)) + tip * t ^ 2
+		local q = ((mid - base) * (1 - t) + (tip - mid) * t).Unit
+		ring(at.X, at.Y, at.Z, 0.95, 0.24, g, { mat = "Metal", n = 16, rot = { math.deg(math.atan2(q.Z, q.Y)), 0, -math.deg(math.asin(q.X)) } })
+	end
+	ninetail(0)
+	pair(function(k)
+		Kit.group(k < 0 and "WingL" or "WingR", V(0, 2.4, 2), function()
+			for i = 1, 4 do
+				ninetail(k * i)
+			end
+		end)
+	end)
+	-- 앉은 몸
+	pair(function(k)
+		oval(k * 1.75, 1.85, 0.95, 2.5, 3.5, 4, w, SKIN)
+		oval(k * 2.25, 2.2, 0.7, 1.7, 2.5, 3, rgb(255, 232, 240))
+		round(k * 1.95, 0.5, -0.85, 1.75, 1, 2.5, 0.46, p)
+		capsule(V(k * 1.02, 4.6, -1.1), V(k * 0.98, 1.2, -2.05), 1.4, w, SKIN)
+		trunk(V(k * 1, 2.6, -1.72), V(k * 0.98, 1.6, -1.98), V(k * 0.98, 0.9, -2.1), 6, function(t)
+			return 1.44 + t * 0.12
+		end, gradient({ p, m, d }))
+		round(k * 0.98, 0.5, -2.45, 1.7, 1, 1.95, 0.46, d)
+		for i = -1, 1 do
+			oval(k * 0.98 + i * 0.5, 0.42, -3.38, 0.5, 0.62, 0.4, rgb(196, 56, 128))
+		end
+		ring(k * 1, 2.85, -1.66, 0.86, 0.2, g, { mat = "Metal", n = 14, rot = { -14, 0, 0 } })
+		ball(k * 1, 2.72, -2.55, 0.42, m, GLOW)
+	end)
+	round(0, 4.1, 0.25, 3.9, 5.2, 3.5, 1.5, w, SKIN)
+	-- 가슴 털: 겹겹이 흐르는 갈기
+	for row = 0, 4 do
+		local n = 5 - row
+		for i = 0, n - 1 do
+			local x = (i - (n - 1) / 2) * 0.74
+			oval(x, 5.9 - row * 0.62, -1.55 - (1 - math.abs(x) / 2.4) * 0.42, 1, 1.5, 0.75, if row % 2 == 0 then WHITE else rgb(255, 228, 238), rot(-14, 0, x * 9))
+		end
+	end
+	-- 금줄 목걸이, 종이 장식, 방울
+	for i = 0, 25 do
+		local t = i / 26 * math.pi * 2
+		oval(math.cos(t) * 2.05, 6.5 - math.cos(t * 2) * 0.05 + math.sin(t) * 0.42, -0.05 + math.sin(t) * 1.85, 0.52, 0.86, 0.6, if i % 2 == 0 then rgb(236, 68, 96) else g, rot(0, -math.deg(t), 32))
+	end
+	pair(function(k)
+		for j = 0, 2 do
+			box(k * (1.12 + (j % 2) * 0.2), 5.6 - j * 0.42, -1.98 - j * 0.05, 0.42, 0.44, 0.07, WHITE, rot(0, 0, k * 12))
+		end
+	end)
+	ball(0, 5.55, -2.35, 1.15, g, METAL)
+	ring(0, 5.55, -2.35, 0.58, 0.12, light(g, 0.4), { mat = "Metal", n = 16 })
+	oval(0, 5.2, -2.86, 0.18, 0.5, 0.2, INK)
+	-- 비단 띠
+	pair(function(k)
+		curve(V(k * 1.7, 6.3, 0.9), V(k * 4.6, 7, 0.6), V(k * 4.4, 3.2, -0.4), 1.5, 1.2, m, { n = 26, wide = true, tip = rgb(255, 206, 226) })
+		curve(V(k * 4.4, 3.2, -0.4), V(k * 4.3, 1.4, -0.9), V(k * 5.6, 0.9, -1.7), 1.2, 0.5, rgb(255, 206, 226), { n = 14, wide = true })
+	end)
+	-- 머리
+	local y, z = 9.2, -0.75
+	round(0, y, z, 5, 4.05, 3.9, 1.4, w, SKIN)
+	pair(function(k)
+		for i = 0, 3 do -- 볼 털
+			oval(k * (2.35 + i * 0.1), y - 0.25 - i * 0.46, z - 0.35 + i * 0.12, 0.75, 1.55 - i * 0.18, 1.35, if i % 2 == 0 then w else rgb(255, 232, 240), rot(0, 0, k * (52 - i * 10)))
+		end
+		-- 커다란 귀 (세 겹)
+		local a1, a2, tip = V(k * 0.75, y + 1.6, z + 0.1), V(k * 2.55, y + 1.05, z + 0.25), V(k * 2.45, y + 5.1, z + 0.3)
+		tri(a1, a2, tip, 0.95, w, SKIN)
+		tri(a1 + V(k * 0.26, 0.2, -0.5), a2 + V(-k * 0.26, 0.3, -0.5), tip + V(-k * 0.07, -0.75, -0.42), 0.16, m)
+		tri(a1 + V(k * 0.5, 0.2, -0.6), a2 + V(-k * 0.55, 0.25, -0.6), tip + V(-k * 0.2, -1.8, -0.5), 0.14, rgb(255, 208, 226))
+		-- 둥근 테두리와 진한 귀 끝
+		curve(a1, a1:Lerp(tip, 0.5) - V(k * 0.12, 0, 0), tip, 1, 0.5, w, { n = 9, name = "Skin" })
+		curve(a2, a2:Lerp(tip, 0.5) + V(k * 0.2, 0, 0), tip, 1, 0.5, w, { n = 9, name = "Skin" })
+		trunk(tip - V(k * 0.12, 1.3, -0.1), tip - V(k * 0.03, 0.4, -0.05), tip + V(k * 0.1, 0.75, 0), 10, function(t)
+			return 1.12 - t * 0.95
+		end, gradient({ m, d }), { long = 1.4 })
+		Kit.rod(a2:Lerp(tip, 0.4) + V(k * 0.1, 0, 0), a2:Lerp(tip, 0.47) + V(k * 0.1, 0, 0), 1.06, g, METAL)
+		Kit.rod(a2:Lerp(tip, 0.53) + V(k * 0.1, 0, 0), a2:Lerp(tip, 0.56) + V(k * 0.1, 0, 0), 1, g, METAL)
+		-- 귀 옆 벚꽃과 늘어진 구슬
+		blossom(k * 2.3, y + 1.75, z - 1.45, 1.5, p)
+		blossom(k * 1.55, y + 2.15, z - 1.35, 1, rgb(255, 214, 230))
+		for i = 0, 4 do
+			ball(k * 2.85, y + 0.9 - i * 0.44, z - 1.5, 0.34 - (i % 2) * 0.1, if i % 2 == 0 then g else m, if i % 2 == 0 then METAL else GLOW)
+		end
+		oval(k * 2.85, y - 1.5, z - 1.5, 0.36, 0.9, 0.36, m)
+		oval(k * 1.95, y - 0.95, z - 1.86, 0.85, 0.46, 0.24, rgb(255, 150, 180), rot(0, k * -18, 0))
+		-- 뺨 무늬
+		for i = 0, 1 do
+			oval(k * 2.12, y - 0.42 - i * 0.36, z - 1.9, 0.72, 0.15, 0.16, m, rot(0, k * -24, k * (12 - i * 18)))
+		end
+		round(k * 0.9, y + 1.12, z - 1.94, 0.72, 0.3, 0.24, 0.12, d, rot(0, 0, k * 16))
+	end)
+	jewelEyes(y + 0.05, z - 1.93, 1.22, 1.35, rgb(222, 48, 122), rgb(255, 170, 214), { liner = m })
+	round(0, y - 0.98, z - 2.25, 1.75, 1.1, 1.15, 0.5, WHITE)
+	oval(0, y - 0.62, z - 2.85, 0.62, 0.4, 0.34, d)
+	oval(0.1, y - 0.54, z - 3, 0.18, 0.12, 0.12, WHITE)
+	catMouth(y - 1.12, z - 2.84, 0.46)
+	-- 이마의 꽃 문양과 관
+	for i = -1, 1 do
+		oval(i * 0.32, y + 1.12 + (1 - math.abs(i)) * 0.16, z - 1.98, 0.24, 0.66, 0.16, m, rot(0, 0, -i * 30, GLOW))
+	end
+	ring(0, y + 1.75, z - 0.05, 1.95, 0.24, g, { mat = "Metal", reflect = 0.15, n = 26, rot = { 10, 0, 0 } })
+	for i = -2, 2 do
+		local x = i * 0.62
+		curve(V(x, y + 2, z - 1.7 + math.abs(i) * 0.2), V(x * 1.1, y + 2.5, z - 1.8 + math.abs(i) * 0.2), V(x * 1.35, y + 3.35 - math.abs(i) * 0.42, z - 1.6), 0.36, 0.1, g, { n = 6, mat = "Metal" })
+		ball(x * 1.35, y + 3.45 - math.abs(i) * 0.42, z - 1.6, 0.34, if i == 0 then m else fire, GLOW)
+	end
+	gem(0, y + 1.98, z - 2.12, 0.62, m)
+	-- 등 뒤의 달 고리
+	ring(0, 9.4, 1.7, 4.6, 0.26, g, { mat = "Metal", n = 40, rot = { 90, 0, 0 } })
+	ring(0, 9.4, 1.8, 4.15, 0.16, fire, { mat = "Neon", name = "Glow", n = 36, rot = { 90, 0, 0 } })
+	for i = 0, 7 do
+		local t = i / 8 * math.pi * 2 + 0.39
+		blossom(math.cos(t) * 4.6, 9.4 + math.sin(t) * 4.6, 1.5, 1.05, if i % 2 == 0 then p else rgb(255, 222, 236))
+	end
+	-- 도는 여우불과 꽃잎
+	Kit.group("Orbit", V(0, 5, 0), function()
+		for i = 0, 5 do
+			local t = i / 6 * math.pi * 2
+			local x, yy, zz = math.cos(t) * 7.6, 2.6 + (i % 3) * 2.2, math.sin(t) * 7.6
+			flame(x, yy, zz, 0.95, if i % 2 == 0 then m else rgb(170, 120, 255), WHITE)
+			ball(x, yy, zz, 0.95, if i % 2 == 0 then fire else rgb(206, 170, 255), GLOW)
+		end
+		for i = 0, 17 do
+			local t = i * 2.4
+			oval(math.cos(t) * (5.8 + i % 4 * 0.7), 1 + i * 0.62, math.sin(t) * (5.8 + i % 4 * 0.7), 0.52, 0.12, 0.36, if i % 2 == 0 then p else rgb(255, 222, 236), rot(i * 40, i * 70, 20))
+		end
+	end)
+end
+
+function premium.mecha()
+	local w, b, n, g, c, r = rgb(246, 243, 255), rgb(112, 72, 232), rgb(44, 40, 78), GOLD, rgb(96, 244, 236), rgb(255, 120, 196)
+	local steel = { mat = "Metal", reflect = 0.08 }
+	pair(function(k)
+		-- 발과 다리
+		round(k * 1.75, 0.6, -0.3, 2.5, 1.2, 3.7, 0.4, b, SKIN)
+		round(k * 1.75, 0.5, -1.95, 2.2, 0.95, 1, 0.34, g, METAL)
+		round(k * 1.75, 1.22, 0.2, 2, 0.6, 2.4, 0.24, w)
+		box(k * 1.75, 0.28, -0.3, 2.56, 0.16, 3.2, c, GLOW)
+		round(k * 1.75, 2.9, 0.1, 2.05, 3, 2.3, 0.55, w, SKIN)
+		round(k * 1.75, 2.8, -1.05, 1.35, 2.5, 0.5, 0.2, b, SKIN)
+		round(k * 1.75, 2.6, -1.34, 0.4, 1.7, 0.14, 0.06, c, GLOW)
+		round(k * 2.85, 2.8, 0.3, 0.42, 2.1, 1.5, 0.18, b, SKIN)
+		round(k * 1.75, 4.55, -0.15, 1.7, 1.15, 2.1, 0.42, n, steel)
+		round(k * 1.75, 4.65, -1.12, 1.45, 1.3, 0.62, 0.28, g, METAL)
+		oval(k * 1.75, 4.65, -1.44, 0.62, 0.62, 0.24, c, GLOW)
+		round(k * 1.5, 5.6, 0, 1.75, 1.6, 1.9, 0.5, w, SKIN)
+		for i = 0, 1 do -- 종아리 분사구
+			Kit.raw(CFrame.new(k * 1.75 + (i - 0.5) * 0.9, 2, 1.4) * Kit.UP, V(0.9, 0.7, 0.7), n, { shape = "Cylinder" })
+			ball(k * 1.75 + (i - 0.5) * 0.9, 1.5, 1.4, 0.55, c, GLOW)
+		end
+		-- 치마 갑옷
+		round(k * 1.15, 6.25, -1.4, 1.75, 1.9, 0.5, 0.2, b, skin(rot(16, 0, k * 6)))
+		round(k * 1.15, 5.6, -1.75, 1.4, 0.3, 0.3, 0.12, g, rot(16, 0, k * 6, METAL))
+		round(k * 2.55, 6.3, 0, 0.55, 2.2, 2.2, 0.22, w, skin(rot(0, 0, k * 14)))
+		round(k * 2.95, 5.85, 0, 0.2, 0.9, 1.3, 0.09, c, rot(0, 0, k * 14, GLOW))
+	end)
+	-- 허리와 가슴
+	round(0, 6.5, 0, 2.9, 1.3, 2.2, 0.5, n, steel)
+	for i = 0, 2 do
+		round(0, 6.9 + i * 0.36, 0, 2.5 + i * 0.14, 0.26, 2.1, 0.12, if i % 2 == 0 then rgb(70, 78, 126) else n, steel)
+	end
+	round(0, 6.25, -1.3, 0.95, 1.5, 0.5, 0.2, g, METAL)
+	round(0, 9.1, 0, 5.4, 3, 3.5, 0.85, w, SKIN)
+	round(0, 8.05, -0.1, 4, 1.1, 3.2, 0.45, n, steel)
+	pair(function(k)
+		round(k * 1.6, 9.5, -1.72, 1.85, 1.5, 0.62, 0.28, b, skin(rot(0, k * -10, k * -9)))
+		for i = 0, 2 do -- 냉각구
+			round(k * 1.72, 9.92 - i * 0.36, -2.08, 1.05, 0.18, 0.14, 0.07, g, rot(0, k * -10, k * -9, METAL))
+		end
+		round(k * 1.1, 8, -1.72, 0.7, 0.75, 0.4, 0.16, r, rot(0, 0, k * 18))
+		capsule(V(k * 0.6, 10.65, -1.1), V(k * 2.2, 10.75, -0.9), 0.42, g, METAL)
+	end)
+	-- 심장: 번개 원자로
+	Kit.raw(CFrame.new(0, 8.95, -1.8) * CFrame.Angles(0, math.pi / 2, 0), V(0.6, 2.05, 2.05), n, { shape = "Cylinder" })
+	ring(0, 8.95, -2.1, 1.02, 0.28, g, { mat = "Metal", n = 24, rot = { 90, 0, 0 } })
+	oval(0, 8.95, -2.05, 1.6, 1.6, 0.5, c, GLOW)
+	local function bolt(x, y, z, s, color)
+		tri(V(x + 0.32 * s, y + s, z), V(x - 0.52 * s, y - 0.12 * s, z), V(x + 0.14 * s, y + 0.06 * s, z), 0.14, color, GLOW)
+		tri(V(x - 0.32 * s, y - s, z), V(x + 0.52 * s, y + 0.12 * s, z), V(x - 0.14 * s, y - 0.06 * s, z), 0.14, color, GLOW)
+	end
+	bolt(0, 8.95, -2.4, 0.66, WHITE)
+	-- 어깨와 팔
+	pair(function(k)
+		ball(k * 3.15, 9.5, 0, 1.6, n, steel)
+		round(k * 4.4, 9.75, 0, 2.9, 2.7, 3.3, 0.8, w, SKIN)
+		round(k * 4.55, 10.95, 0, 3, 0.75, 3.5, 0.32, b, skin(rot(0, 0, k * -9)))
+		round(k * 4.7, 11.4, 0, 2.3, 0.4, 2.7, 0.18, g, rot(0, 0, k * -9, METAL))
+		round(k * 4.4, 8.6, 0, 3, 0.42, 3.4, 0.2, g, METAL)
+		round(k * 5.9, 9.7, 0, 0.3, 1.5, 2.1, 0.14, b, SKIN)
+		oval(k * 4.4, 9.75, -1.66, 1.5, 1.5, 0.3, n)
+		bolt(k * 4.4, 9.75, -1.88, 0.62, rgb(255, 236, 110))
+		curve(V(k * 5.4, 11, 0), V(k * 6.6, 11.6, 0.1), V(k * 6.9, 13.2, 0.3), 0.7, 0.12, g, { n = 8, mat = "Metal", tip = WHITE })
+		capsule(V(k * 4.5, 8.5, 0), V(k * 4.75, 7.1, -0.2), 1.15, n, steel)
+		ball(k * 4.8, 6.95, -0.2, 1.35, g, METAL)
+		-- 팔뚝과 주먹
+		round(k * 4.95, 5.35, -0.55, 2.25, 2.7, 2.4, 0.6, w, SKIN)
+		round(k * 5.95, 5.4, -0.55, 0.5, 2.2, 1.7, 0.2, b, SKIN)
+		round(k * 6.22, 5.4, -0.55, 0.14, 1.4, 0.4, 0.06, c, GLOW)
+		round(k * 4.95, 4.05, -0.6, 2.4, 0.4, 2.55, 0.18, g, METAL)
+		round(k * 4.95, 3.25, -0.7, 1.6, 1.35, 1.6, 0.45, n, steel)
+		for i = -1, 1 do
+			round(k * 4.95 + i * 0.52, 3.05, -1.55, 0.46, 0.9, 0.62, 0.2, rgb(74, 84, 140), steel)
+		end
+	end)
+	-- 머리: 큰 바이저와 뿔 장식
+	round(0, 11.05, -0.1, 1.9, 0.8, 1.7, 0.3, n, steel)
+	round(0, 12.75, -0.35, 3.9, 3.05, 3.4, 0.95, w, SKIN)
+	round(0, 13.85, -0.3, 3.2, 1.3, 3, 0.6, b, SKIN)
+	round(0, 12.5, -1.72, 3.45, 2.1, 0.7, 0.34, INK)
+	-- 화면 얼굴: 빛나는 눈과 웃는 입
+	eyes(12.72, -2.06, 0.86, 1.2, c, { glow = true, cheek = false })
+	for i = -4, 4 do
+		local t = i / 4
+		ball(t * 0.42, 11.85 + t * t * 0.2, -2.1, 0.15, c, GLOW)
+	end
+	pair(function(k)
+		oval(k * 1.35, 12.05, -2.06, 0.44, 0.24, 0.12, r, GLOW)
+		-- 귀: 안테나 덮개와 솟은 번개
+		Kit.raw(CFrame.new(k * 2.1, 12.7, -0.4), V(0.75, 2, 2), b, { shape = "Cylinder", name = "Skin" })
+		Kit.raw(CFrame.new(k * 2.45, 12.7, -0.4), V(0.3, 1.3, 1.3), g, { shape = "Cylinder", mat = "Metal" })
+		oval(k * 2.6, 12.7, -0.4, 0.24, 0.85, 0.85, c, GLOW)
+		local ex, ey, ez = k * 2.35, 13.6, -0.35
+		tri(V(ex - k * 0.6, ey - 0.4, ez), V(ex + k * 0.75, ey - 0.2, ez), V(ex + k * 0.35, ey + 1.7, ez), 0.5, g, METAL)
+		tri(V(ex - k * 0.1, ey + 1, ez), V(ex + k * 1.25, ey + 1.25, ez), V(ex + k * 0.95, ey + 3.8, ez), 0.42, g, METAL)
+		tri(V(ex, ey + 1.2, ez - 0.24), V(ex + k * 0.95, ey + 1.4, ez - 0.24), V(ex + k * 0.85, ey + 3, ez - 0.2), 0.1, rgb(255, 244, 150), GLOW)
+		round(k * 1.3, 11.4, -1.35, 1.2, 0.75, 1, 0.3, w, skin(rot(0, k * -20, k * 10)))
+	end)
+	-- 머리 위 볏과 이마 보석
+	for i = 0, 3 do
+		round(0, 14.35 + math.sin((i + 1) * 0.75) * 0.35, -1.5 + i * 0.85, 0.7, 0.9, 0.7, 0.28, if i % 2 == 0 then g else c, if i % 2 == 0 then METAL else GLOW)
+	end
+	round(0, 13.75, -1.9, 1.5, 0.62, 0.5, 0.24, g, METAL)
+	oval(0, 13.75, -2.2, 0.62, 0.62, 0.3, r, GLOW)
+	-- 등: 분사 장치, 어깨 대포, 빛의 날개
+	round(0, 9.3, 2.1, 3.4, 3, 1.4, 0.5, n, steel)
+	pair(function(k)
+		Kit.raw(CFrame.new(k * 1.05, 8.2, 2.7) * Kit.UP, V(2.6, 1.5, 1.5), b, { shape = "Cylinder", name = "Skin" })
+		Kit.raw(CFrame.new(k * 1.05, 6.8, 2.7) * Kit.UP, V(0.5, 1.8, 1.8), g, { shape = "Cylinder", mat = "Metal" })
+		flame(k * 1.05, 6.6, 2.7, 0.01, c, WHITE)
+		curve(V(k * 1.05, 6.7, 2.7), V(k * 1.1, 5.4, 2.8), V(k * 1.05, 3.6, 3), 1.35, 0.15, c, { n = 9, mat = "Neon", name = "Glow", tip = WHITE })
+		capsule(V(k * 2.4, 11.6, 1.9), V(k * 2.5, 12.6, -0.6), 0.95, n, steel)
+		Kit.rod(V(k * 2.5, 12.6, -0.6), V(k * 2.55, 13, -2.6), 0.75, b, SKIN)
+		Kit.rod(V(k * 2.55, 13, -2.6), V(k * 2.56, 13.05, -2.9), 1, g, METAL)
+		ball(k * 2.56, 13.05, -2.95, 0.62, c, GLOW)
+		Kit.group(k < 0 and "WingL" or "WingR", V(k * 1.4, 10, 2.6), function()
+			capsule(V(k * 1.4, 10, 2.6), V(k * 3.4, 11.4, 3), 0.8, n, steel)
+			for i = 0, 4 do
+				local a = rad(66 - i * 27)
+				local dir = V(k * math.cos(a), math.sin(a), 0.12)
+				local cross = V(-k * math.sin(a), math.cos(a), 0)
+				local long = 8.6 - i * 0.85
+				local root = V(k * (2.9 + i * 0.12), 11.2 - i * 0.45, 3 + i * 0.14)
+				local far = root + dir * long
+				local mid = root + dir * long * 0.3
+				tri(root - cross * 0.3, mid + cross * 0.85, far, 0.3, w, SKIN)
+				tri(root - cross * 0.3, mid - cross * 0.75, far, 0.3, b, SKIN)
+				tri(mid - cross * 0.75, mid + cross * 0.85, far, 0.34, w, SKIN)
+				-- 빛나는 칼날 가장자리
+				Kit.rod(mid + cross * 0.95, far + dir * 0.35, 0.26, c, GLOW)
+				Kit.rod(root + dir * 1.2 - V(0, 0, 0.26), root + dir * long * 0.62 - V(0, 0, 0.24), 0.2, c, GLOW)
+				ball(mid.X, mid.Y, mid.Z - 0.25, 0.62, g, METAL)
+			end
+		end)
+	end)
+	-- 번개 대검
+	local sx, sz = 5, -1.7
+	capsule(V(sx, 1.7, sz), V(sx, 4.6, sz), 0.5, n, steel)
+	for i = 0, 3 do
+		ring(sx, 2.3 + i * 0.45, sz, 0.28, 0.12, g, { mat = "Metal", n = 8 })
+	end
+	ball(sx, 1.4, sz, 0.95, g, METAL)
+	round(sx, 5, sz, 3.4, 0.8, 1, 0.32, g, METAL)
+	pair(function(k)
+		curve(V(sx + k * 1.5, 5, sz), V(sx + k * 2.3, 5.2, sz), V(sx + k * 2.2, 6.3, sz), 0.72, 0.16, g, { n = 7, mat = "Metal" })
+	end)
+	gem(sx, 5, sz - 0.6, 0.85, c)
+	box(sx, 10, sz, 1.5, 9.4, 0.34, w, SKIN)
+	box(sx, 10, sz, 0.62, 9.2, 0.5, b, SKIN)
+	pair(function(k)
+		Kit.rod(V(sx + k * 0.82, 5.5, sz), V(sx + k * 0.82, 14.7, sz), 0.3, c, GLOW)
+		Kit.rod(V(sx + k * 0.82, 14.7, sz), V(sx, 16.7, sz), 0.3, c, GLOW)
+	end)
+	tri(V(sx - 0.8, 14.65, sz), V(sx + 0.8, 14.65, sz), V(sx, 16.6, sz), 0.34, w, SKIN)
+	for i = 0, 3 do
+		bolt(sx, 6.9 + i * 2.1, sz - 0.34, 0.7, rgb(255, 240, 130))
+	end
+	-- 방패
+	local hx, hz = -5.2, -2.3
+	round(hx, 5.2, hz, 3.3, 4.4, 0.6, 0.28, w, SKIN)
+	tri(V(hx - 1.65, 3.2, hz), V(hx + 1.65, 3.2, hz), V(hx, 0.9, hz), 0.6, w, SKIN)
+	round(hx, 5.3, hz - 0.3, 2.5, 3.5, 0.3, 0.14, b, SKIN)
+	tri(V(hx - 1.2, 3.6, hz - 0.3), V(hx + 1.2, 3.6, hz - 0.3), V(hx, 1.9, hz - 0.3), 0.3, b, SKIN)
+	round(hx, 7.35, hz - 0.1, 3.5, 0.5, 0.85, 0.22, g, METAL)
+	pair(function(k)
+		capsule(V(hx + k * 1.65, 7.2, hz - 0.1), V(hx + k * 1.65, 3.2, hz - 0.1), 0.42, g, METAL)
+		capsule(V(hx + k * 1.65, 3.2, hz - 0.1), V(hx, 0.85, hz - 0.1), 0.42, g, METAL)
+	end)
+	bolt(hx, 5.1, hz - 0.56, 1.35, rgb(255, 236, 110))
+	-- 도는 번개 고리와 작은 드론
+	Kit.group("Orbit", V(0, 7.6, 0), function()
+		ring(0, 7.6, 0, 8.6, 0.16, c, { mat = "Neon", name = "Glow", n = 44 })
+		for i = 0, 5 do
+			local t = i / 6 * math.pi * 2
+			local x, z = math.cos(t) * 8.6, math.sin(t) * 8.6
+			if i % 2 == 0 then
+				round(x, 7.6, z, 1.1, 0.9, 1.1, 0.3, w, SKIN)
+				oval(x, 7.6, z, 1.3, 0.3, 1.3, b)
+				ball(x, 8.25, z, 0.45, c, GLOW)
+			else
+				bolt(x, 7.6, z, 1.1, rgb(255, 236, 110))
+			end
+		end
+	end)
+end
+
+function premium.aurora()
+	local n, n2, g = rgb(34, 40, 84), rgb(58, 66, 128), GOLD
+	local mint, sky, violet, pink = rgb(96, 255, 206), rgb(84, 206, 255), rgb(164, 112, 255), rgb(255, 128, 214)
+	local aurora = gradient({ mint, sky, violet, pink })
+	-- 앞으로 감기는 꼬리
+	trunk(V(0, 2.6, 2), V(7.8, 0.6, 5.6), V(6.9, 0.95, -1.6), 22, function(t)
+		return 2.9 - t * 1.9
+	end, gradient({ n, n, n2 }), { name = "Skin" })
+	for i = 0, 10 do
+		local t = 0.1 + i * 0.085
+		local p = V(0, 2.6, 2) * (1 - t) ^ 2 + V(7.8, 0.6, 5.6) * (2 * t * (1 - t)) + V(6.9, 0.95, -1.6) * t ^ 2
+		local r = (2.9 - t * 1.9) / 2
+		crystal(p + V(0, r * 0.7, 0), p + V(0.2, r + 1.5 - t * 0.6, 0.25), 0.62 - t * 0.2, aurora(t), GLOW)
+	end
+	for i, q in { { 0, 0 }, { -0.9, -0.7 }, { 0.9, -0.7 }, { -0.5, 0.6 }, { 0.6, 0.5 } } do
+		crystal(V(6.8 + q[1] * 0.3, 1 + q[2] * 0.2, -1.9), V(6.6 + q[1], 1.4 + q[2] * 0.9, -4.4 + math.abs(q[1]) * 0.7), 0.72, aurora(i / 5), GLOW)
+	end
+	-- 뒷다리
+	pair(function(k)
+		oval(k * 2.35, 2.7, 0.35, 2.9, 4, 3.9, n, SKIN)
+		oval(k * 3.3, 3, 0.1, 1.3, 2.5, 2.7, n2)
+		round(k * 2.5, 0.65, -1.1, 2.4, 1.3, 3.1, 0.55, n, SKIN)
+		round(k * 2.5, 1.4, -0.6, 2.5, 0.42, 2.3, 0.2, g, METAL)
+		for i = -1, 1 do
+			curve(V(k * 2.5 + i * 0.75, 0.75, -2.5), V(k * 2.5 + i * 0.8, 0.8, -3.1), V(k * 2.5 + i * 0.8, 0.12, -3.6), 0.62, 0.12, g, { n = 6, mat = "Metal", tip = WHITE })
+		end
+		for row = 0, 2 do -- 허벅지 비늘
+			for i = 0, 2 - row do
+				oval(k * 3.86, 3.7 - row * 0.62, -0.7 + i * 0.72 + row * 0.36, 0.3, 0.72, 0.66, aurora(0.2 + row * 0.25), GLOW)
+			end
+		end
+	end)
+	-- 몸통과 빛나는 배 비늘
+	round(0, 5.2, 0.2, 4.9, 6.2, 4.1, 1.7, n, SKIN)
+	for i = 0, 7 do
+		local t = i / 7
+		local wide = 2.1 + 1.25 * math.sin(math.pi * (0.2 + t * 0.62))
+		round(0, 2.5 + i * 0.72, -1.72 - 0.3 * math.sin(math.pi * (0.15 + t * 0.7)), wide, 0.62, 0.75, 0.28, mix(aurora(t), WHITE, 0.42))
+	end
+	-- 황금 가슴 갑옷
+	pair(function(k)
+		capsule(V(0, 7, -2.35), V(k * 2.3, 8.1, -1.25), 0.62, g, METAL)
+		capsule(V(0, 6.6, -2.4), V(k * 2.45, 7.3, -1.3), 0.34, light(g, 0.4), METAL)
+		for i = 0, 2 do
+			round(k * (2.75 + i * 0.34), 8.45 - i * 0.55, 0.05, 2.1, 0.55, 2.7 - i * 0.1, 0.25, if i == 1 then n2 else g, rot(0, 0, k * -20, if i == 1 then SKIN else METAL))
+		end
+		curve(V(k * 3.3, 8.6, 0), V(k * 4.6, 9, 0.1), V(k * 5, 10.7, 0.3), 0.85, 0.14, g, { n = 9, mat = "Metal", tip = WHITE })
+		curve(V(k * 3.5, 8, 0.7), V(k * 4.7, 8.2, 0.9), V(k * 5.4, 9.3, 1.2), 0.65, 0.12, aurora(0.3), { n = 8, mat = "Neon", name = "Glow", tip = pink })
+	end)
+	ring(0, 6.95, -2.62, 0.95, 0.26, g, { mat = "Metal", n = 20, rot = { 90, 0, 0 } })
+	gem(0, 6.95, -2.8, 1.25, mint)
+	-- 팔: 왼손은 허리, 오른손은 여의주
+	capsule(V(-2.9, 7.4, -0.3), V(-4.4, 5.6, -0.9), 1.35, n, SKIN)
+	capsule(V(-4.4, 5.6, -0.9), V(-3.7, 4.2, -2.1), 1.15, n2, SKIN)
+	round(-3.95, 4.75, -1.65, 1.5, 0.7, 1.5, 0.3, g, rot(30, 20, 0, METAL))
+	capsule(V(2.9, 7.4, -0.3), V(4.5, 6, -1.4), 1.35, n, SKIN)
+	capsule(V(4.5, 6, -1.4), V(4.4, 7.1, -3.1), 1.15, n2, SKIN)
+	round(4.45, 6.6, -2.3, 1.5, 0.7, 1.5, 0.3, g, rot(-50, 0, 0, METAL))
+	for _, h in { V(-3.55, 3.9, -2.35), V(4.4, 7.35, -3.4) } do
+		ball(h.X, h.Y, h.Z, 1.4, n, SKIN)
+		for i = -1, 1 do
+			local up = if h.X > 0 then 1 else -1
+			curve(h + V(i * 0.45, up * 0.35, -0.4), h + V(i * 0.75, up * 0.8, -0.8), h + V(i * 0.6, up * 1.35, -0.5), 0.42, 0.1, g, { n = 6, mat = "Metal", tip = WHITE })
+		end
+	end
+	ball(4.4, 9.35, -3.4, 2.1, sky, GLOW)
+	ball(4.4, 9.35, -3.4, 2.5, rgb(190, 255, 240), { mat = "Glass", transparency = 0.55 })
+	ring(4.4, 9.35, -3.4, 1.7, 0.14, g, { mat = "Metal", n = 22, rot = { 24, 0, 16 } })
+	ring(4.4, 9.35, -3.4, 1.95, 0.1, pink, { mat = "Neon", name = "Glow", n = 22, rot = { -40, 0, 30 } })
+	-- 목과 갈기
+	trunk(V(0, 7.6, 0.2), V(0, 9.4, 0.5), V(0, 11.4, -0.6), 8, function(t)
+		return 3.3 - t * 0.5
+	end, gradient({ n, n2, n }), { name = "Skin" })
+	for i = 0, 3 do
+		round(0, 8.5 + i * 0.6, -1.5 - i * 0.12, 1.75 - i * 0.08, 0.52, 0.6, 0.24, mix(aurora(0.9 - i * 0.08), WHITE, 0.4))
+	end
+	for i = 0, 6 do -- 등지느러미
+		local t = i / 6
+		crystal(V(0, 12.2 - t * 8.4, 1.1 + math.sin(t * math.pi) * 1), V(0, 14 - t * 8.9, 2.9 + math.sin(t * math.pi) * 0.9), 0.9 - math.abs(t - 0.4) * 0.4, aurora(1 - t), GLOW)
+	end
+	-- 머리
+	local y, z = 12.6, -1.2
+	round(0, y, z, 4.7, 3.5, 3.9, 1.2, n, SKIN)
+	round(0, y - 0.95, z - 2.35, 3.5, 1.75, 2.3, 0.72, n2, SKIN)
+	round(0, y - 1.85, z - 2, 3, 0.8, 2.3, 0.34, n, SKIN)
+	round(0, y - 1.5, z - 2.3, 3.15, 0.2, 2.3, 0.09, rgb(255, 128, 160))
+	round(0, y - 0.22, z - 2.6, 1.1, 0.42, 1.9, 0.18, g, METAL)
+	pair(function(k)
+		oval(k * 0.72, y - 0.5, z - 3.42, 0.42, 0.3, 0.3, INK)
+		for i = 0, 2 do
+			curve(V(k * (1.42 - i * 0.08), y - 1.5, z - 3.2 + i * 0.7), V(k * 1.45, y - 1.8, z - 3.25 + i * 0.7), V(k * 1.4, y - 2.2 + i * 0.14, z - 3.2 + i * 0.7), 0.36, 0.08, WHITE, { n = 5 })
+		end
+		-- 수염
+		curve(V(k * 1.5, y - 0.75, z - 3), V(k * 3.9, y - 0.2, z - 3.9), V(k * 4.4, y - 2.8, z - 3), 0.36, 0.09, mint, { n = 13, mat = "Neon", name = "Glow", tip = violet })
+		round(k * 1.38, y + 1.05, z - 1.98, 1.95, 0.5, 0.55, 0.2, g, rot(0, k * -8, k * 19, METAL))
+		-- 큰 뿔 세 쌍
+		curve(V(k * 1.3, y + 1.4, z + 0.3), V(k * 3.7, y + 2.6, z + 1.2), V(k * 2.9, y + 6.1, z + 1.4), 1.15, 0.18, g, { n = 14, mat = "Metal", tip = rgb(255, 246, 206) })
+		for i = 0, 3 do
+			local t = 0.18 + i * 0.16
+			local p = V(k * 1.3, y + 1.4, z + 0.3) * (1 - t) ^ 2 + V(k * 3.7, y + 2.6, z + 1.2) * (2 * t * (1 - t)) + V(k * 2.9, y + 6.1, z + 1.4) * t ^ 2
+			ring(p.X, p.Y, p.Z, 0.56 - i * 0.07, 0.15, aurora(i / 3), { mat = "Neon", name = "Glow", n = 10, rot = { 0, 0, k * (-55 + i * 18) } })
+		end
+		curve(V(k * 2.05, y + 0.7, z + 0.7), V(k * 4.2, y + 1, z + 1.7), V(k * 4.9, y + 3.3, z + 2.2), 0.85, 0.14, aurora(0.35), { n = 11, mat = "Neon", name = "Glow", tip = pink })
+		curve(V(k * 2.2, y - 0.3, z + 0.8), V(k * 3.7, y - 0.7, z + 1.8), V(k * 4.9, y + 0.7, z + 2.4), 0.62, 0.12, aurora(0.1), { n = 9, mat = "Neon", name = "Glow", tip = violet })
+		for i = 0, 2 do -- 볼 지느러미
+			tri(V(k * 2.2, y + 0.4 - i * 0.5, z - 0.4), V(k * 2.2, y - 0.4 - i * 0.5, z - 0.2), V(k * (3.9 - i * 0.3), y - 0.35 - i * 0.8, z + 0.7), 0.16, aurora(0.45 + i * 0.25), GLOW)
+		end
+	end)
+	jewelEyes(y + 0.38, z - 2, 1.32, 1.3, rgb(30, 150, 190), mint)
+	crown(0, y + 1.95, z - 0.3, 1.5, g, pink, { n = 8 })
+	crystal(V(0, y + 1.9, z - 0.3), V(0, y + 5, z - 0.1), 1.05, sky, GLOW)
+	gem(0, y + 1.35, z - 2.2, 0.72, pink)
+	-- 오로라 날개 두 쌍: 뼈대 사이를 색 띠로 채운다.
+	local function wing(k, root, size, turn, shift)
+		local function at(a, r, back)
+			a = rad(a + turn)
+			return root + V(k * math.cos(a) * r * size, math.sin(a) * r * size, back)
+		end
+		local elbow = at(72, 0.42, 0.7)
+		local fingers = { at(66, 1.18, 1.2), at(42, 1.22, 1.35), at(18, 1.14, 1.4), at(-8, 0.96, 1.3), at(-38, 0.7, 1) }
+		capsule(root, elbow, 0.1 * size, n, SKIN)
+		oval(elbow.X, elbow.Y, elbow.Z, 0.13 * size, 0.13 * size, 0.13 * size, g, METAL)
+		for i, tip in fingers do
+			curve(elbow, (elbow + tip) / 2 + V(0, 0.07 * size, -0.05), tip, 0.075 * size, 0.022 * size, n2, { n = 9, name = "Skin" })
+			ball(tip.X, tip.Y, tip.Z, 0.05 * size, g, METAL)
+			local other = fingers[i + 1]
+			if other then
+				local bands = if Kit.lite then 1 else 4
+				for b = 1, bands do
+					local r0, r1 = (b - 1) / bands, b / bands
+					local dip = if b == bands then 0.86 else 1
+					local a0, a1 = elbow:Lerp(tip, r0), elbow:Lerp(tip, r1)
+					local b0, b1 = elbow:Lerp(other, r0), elbow:Lerp(other, r1)
+					local middle = (a1 + b1) / 2
+					middle = elbow:Lerp(middle, dip)
+					local color = aurora(math.clamp(shift + r1 * 0.62 + i * 0.06, 0, 1))
+					local o = { mat = "Neon", name = "Glow", transparency = 0.12 }
+					if b > 1 then
+						tri(a0, b0, middle, 0.1, mix(color, n, 0.16), o)
+						tri(b0, b1, middle, 0.1, color, o)
+						tri(a0, a1, middle, 0.1, color, o)
+					else
+						tri(elbow, a1, middle, 0.1, mix(color, n, 0.3), o)
+						tri(elbow, b1, middle, 0.1, mix(color, n, 0.3), o)
+					end
+				end
+			end
+		end
+		curve(elbow, elbow + V(0, 0.09 * size, -0.2), elbow + V(k * 0.02 * size, 0.18 * size, -0.1), 0.08 * size, 0.02 * size, g, { n = 6, mat = "Metal", tip = WHITE })
+		for j = 0, 5 do -- 별가루
+			local p = elbow:Lerp(fingers[j % 4 + 1], 0.45 + (j % 3) * 0.17)
+			star(p.X + k * 0.3, p.Y - 0.45, p.Z - 0.22, 0.24, WHITE, GLOW)
+		end
+	end
+	pair(function(k)
+		Kit.group(k < 0 and "WingL" or "WingR", V(k * 1.3, 8, 1.9), function()
+			wing(k, V(k * 1.3, 8.2, 1.9), 10.4, 0, 0)
+			wing(k, V(k * 1.3, 6.2, 2.2), 6.6, -28, 0.36)
+		end)
+	end)
+	-- 도는 행성과 별
+	Kit.group("Orbit", V(0, 7, 0.4), function()
+		ring(0, 7, 0.4, 9, 0.14, mint, { mat = "Neon", name = "Glow", n = 46 })
+		for i = 0, 6 do
+			local t = i / 7 * math.pi * 2
+			local x, zz = math.cos(t) * 9, 0.4 + math.sin(t) * 9
+			ball(x, 7, zz, 1.25, aurora(i / 6), GLOW)
+			ball(x, 7, zz, 1.6, WHITE, { mat = "Glass", transparency = 0.6 })
+			star(x, 7, zz - 0.85, 0.34, WHITE, GLOW)
+			ring(x, 7, zz, 1.05, 0.1, g, { mat = "Metal", n = 14, rot = { 24, 0, 18 } })
+		end
+	end)
+end
+
 -- ───────────── 알 ─────────────
 -- 게임에서 Shell(껍데기)과 Spot(무늬) 색을 칠한다.
 local function egg()
@@ -1391,7 +1965,7 @@ lite.Name = "Lite"
 local out = {}
 -- 멀리서 보일 가벼운 버전: 간단한 도형으로 다시 만들고, 작은 장식은 뺀다.
 local LITE_PARTS = 72
-local function simplify(id, f)
+local function simplify(id, f, limit)
 	local m = Instance.new("Model")
 	m.Name = id
 	Kit.parent, Kit.lite = m, true
@@ -1415,7 +1989,7 @@ local function simplify(id, f)
 		return a.area > b.area
 	end)
 	for i, item in ranked do
-		if i > LITE_PARTS or item.area < 0.12 then
+		if i > (limit or LITE_PARTS) or item.area < 0.12 then
 			item.p:Destroy()
 		else
 			item.p.CastShadow = false
@@ -1432,7 +2006,7 @@ local function simplify(id, f)
 	m.Parent = lite
 	out["lite_" .. id] = Kit.dump(m)
 end
-local function build(id, f)
+local function build(id, f, limit)
 	local m = Instance.new("Model")
 	m.Name = id
 	Kit.parent = m
@@ -1451,7 +2025,7 @@ local function build(id, f)
 	m:SetAttribute("Wide", wide)
 	m.Parent = models
 	out[id] = Kit.dump(m)
-	simplify(id, f)
+	simplify(id, f, limit)
 	return #out[id]
 end
 local sums, counts = {}, {}
@@ -1459,6 +2033,11 @@ for _, m in Monsters.list do
 	assert(make[m.id], "모델 없음: " .. m.id)
 	sums[m.rarity] = (sums[m.rarity] or 0) + build(m.id, make[m.id])
 	counts[m.rarity] = (counts[m.rarity] or 0) + 1
+end
+for id, f in premium do
+	Kit.over = 3.2 -- 마디가 안 보이게 더 많이 겹친다.
+	print(`전용 {id}: 파트 {build(id, f, 240)}`)
+	Kit.over = 1.9
 end
 build("egg", egg)
 

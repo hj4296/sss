@@ -108,6 +108,8 @@ local CASES = {
 	{ "열심히", { focus = 0.9, steal = 45 }, {} },
 	{ "평범+수입 2배", { focus = 0.5, steal = 90 }, { Double = true } },
 	{ "평범+패스 전부", { focus = 0.5, steal = 90 }, { Double = true, Vip = true, Slots = true, Hatch = true, Collect = true } },
+	{ "평범+전용 큐비 3종", { focus = 0.5, steal = 90 }, { Kitsune = true, Mecha = true, Aurora = true } },
+	{ "전부 다 삼", { focus = 0.5, steal = 90 }, { Double = true, Vip = true, Slots = true, Hatch = true, Collect = true, Kitsune = true, Mecha = true, Aurora = true } },
 }
 local RUNS = 3
 
@@ -165,5 +167,5 @@ expect("첫 환생이 15~40분", normal.first >= 15 and normal.first <= 40)
 expect("환생 8번(모든 종 해금)이 7~16시간", normal.count == 8 and normal.total >= 7 and normal.total <= 16)
 expect("돈도 안 쓰고 훔치지도 않고 느긋하게 해도 끝까지 갈 수 있음", results[1].count == 8)
 expect("열심히 하면 평범하게 하는 것보다 15% 이상 빠름", results[3].total <= normal.total * 0.85)
-expect("패스를 다 사도 4배 넘게 빨라지지 않음", normal.total / results[5].total <= 4)
+expect("전용 큐비까지 전부 사도 4배 넘게 빨라지지 않음", normal.total / results[7].total <= 4)
 process.exit(if ok then 0 else 1)

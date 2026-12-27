@@ -154,6 +154,9 @@ local function renderShop()
 		end
 	end
 	for _, pass in Config.Passes do
+		if pass.cubi then
+			continue -- 전용 큐비는 따로 있는 창에서 판다.
+		end
 		local owned, ready = profile.passes[pass.key], pass.id ~= 0
 		add(pass.icon, pass.name, pass.desc, if owned then "보유 중" elseif ready then robuxText(pass.robux) else "준비 중", if ready and not owned then GREEN else GRAY, if ready and not owned
 			then function()
@@ -166,6 +169,38 @@ local function renderShop()
 			product(info)
 		end
 	end
+end
+
+-- ───────────── 전용 큐비 ─────────────
+local premiumDrawn = false
+local function renderPremium()
+	local window = gui.PremiumWindow
+	if not window.Visible or not profile then
+		return
+	end
+	local i = 0
+	for _, pass in Config.Passes do
+		local cubi = pass.cubi
+		if cubi then
+			i += 1
+			local card = window["Card" .. i]
+			local owned, ready = profile.passes[pass.key], pass.id ~= 0
+			card.Title.Text = `{pass.icon} {pass.name}`
+			card.Desc.Text = pass.desc
+			card.Bonus.Text = `💵 섬 수입 +{math.floor((pass.bonus or 0) * 100 + 0.5)}%`
+			card.Buy.Text = if owned then "💖 함께하는 중" elseif ready then robuxText(pass.robux) else "준비 중"
+			card.Buy.BackgroundColor3 = if ready and not owned then GREEN else GRAY
+			if not premiumDrawn then
+				Models.thumbnail(card.View, cubi, "full", 1, false)
+				onClick(card.Buy, function()
+					if pass.id ~= 0 and profile and not profile.passes[pass.key] then
+						MarketplaceService:PromptGamePassPurchase(player, pass.id)
+					end
+				end)
+			end
+		end
+	end
+	premiumDrawn = true
 end
 
 -- ───────────── 도감 ─────────────
@@ -348,6 +383,7 @@ end
 
 local function renderAll()
 	renderShop()
+	renderPremium()
 	renderIndex()
 	renderRebirth()
 	renderUpgrade()
@@ -517,13 +553,13 @@ end
 
 function Hud.start()
 	gui = player:WaitForChild("PlayerGui"):WaitForChild("HUD", 120)
-	windows = { gui.ShopWindow, gui.IndexWindow, gui.RebirthWindow, gui.UpgradeWindow, gui.QuestWindow, gui.ManageWindow, gui.NoticeWindow, gui.ConfirmWindow }
+	windows = { gui.ShopWindow, gui.PremiumWindow, gui.IndexWindow, gui.RebirthWindow, gui.UpgradeWindow, gui.QuestWindow, gui.ManageWindow, gui.NoticeWindow, gui.ConfirmWindow }
 	for _, window in windows do
 		onClick(window.Close, closeAll)
 	end
-	local renders: { [string]: () -> () } = { Shop = renderShop, Index = renderIndex, Rebirth = renderRebirth, Upgrade = renderUpgrade, Quest = renderQuests }
+	local renders: { [string]: () -> () } = { Shop = renderShop, Premium = renderPremium, Index = renderIndex, Rebirth = renderRebirth, Upgrade = renderUpgrade, Quest = renderQuests }
 	for name, render in renders do
-		onClick(gui.Left[name], function()
+		onClick(if name == "Premium" then gui.Right.Premium else gui.Left[name], function()
 			local window = gui[name .. "Window"]
 			if window.Visible then
 				closeAll()
