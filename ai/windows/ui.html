@@ -1,1 +1,465 @@
-x
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모아</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfaf7, #1a1b1e);
+  --side: light-dark(#f1efe8, #141517);
+  --line: light-dark(#dedacf, #313338);
+  --text: light-dark(#23221f, #e8e6e1);
+  --dim: light-dark(#6b675e, #a09d96);
+  --mine: light-dark(#e6ede4, #2a352d);
+  --code: light-dark(#f0eee7, #111214);
+  --accent: light-dark(#2f6b46, #7cc096);
+  --on-accent: light-dark(#ffffff, #10201a);
+  --bad: light-dark(#a33a2b, #f0907f);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid; grid-template-columns: 232px minmax(0, 1fr);
+  background: var(--bg); color: var(--text);
+  font: 15px/1.65 "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  word-break: keep-all; overflow-wrap: anywhere;
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 1px solid transparent; border-radius: 7px; padding: 6px 10px; }
+button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--accent); color: var(--on-accent); font-weight: 600; padding: 8px 18px; }
+button.main:hover { filter: brightness(1.08); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+
+aside { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; padding: 12px 10px; gap: 10px; }
+#new { border-color: var(--line); text-align: left; background: var(--bg); }
+#chats { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+#chats li { display: flex; border-radius: 7px; }
+#chats li.on { background: color-mix(in srgb, var(--text) 9%, transparent); }
+#chats .open { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chats .del { opacity: 0; color: var(--dim); }
+#chats li:hover .del, #chats .del:focus-visible { opacity: 1; }
+#settings { text-align: left; color: var(--dim); }
+
+main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#log { flex: 1; overflow-y: auto; padding: 28px 24px 12px; }
+.col { max-width: 740px; margin: 0 auto; }
+.mine { margin: 0 0 20px auto; width: fit-content; max-width: 85%; background: var(--mine); padding: 9px 14px; border-radius: 12px; white-space: pre-wrap; }
+.ai { margin-bottom: 28px; }
+.ai > :first-child { margin-top: 0; }
+.ai h1, .ai h2, .ai h3 { font-size: 1.1em; line-height: 1.4; margin: 1.3em 0 .4em; }
+.ai p, .ai ul, .ai ol, .ai blockquote { margin: .6em 0; }
+.ai ul, .ai ol { padding-left: 1.5em; }
+.ai blockquote { border-left: 3px solid var(--line); padding-left: 12px; margin-left: 0; }
+.ai code { background: var(--code); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font: .9em/1.5 Consolas, "D2Coding", monospace; }
+.block { border: 1px solid var(--line); border-radius: 8px; margin: .8em 0; overflow: hidden; background: var(--code); }
+.block header { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 2px 12px; color: var(--dim); font-size: 13px; border-bottom: 1px solid var(--line); }
+.block pre { margin: 0; padding: 12px; overflow-x: auto; }
+.block pre code { background: none; border: 0; padding: 0; word-break: normal; overflow-wrap: normal; white-space: pre; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; margin: .8em 0; }
+th, td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; }
+details.think { color: var(--dim); font-size: 14px; margin-bottom: 10px; }
+details.think div { white-space: pre-wrap; border-left: 2px solid var(--line); padding-left: 12px; }
+.note { color: var(--dim); font-size: 13.5px; }
+.bad { color: var(--bad); }
+.wait::after { content: "…"; animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .wait::after { animation: none; } }
+
+#form { padding: 0 24px 14px; }
+#box { border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #222327); padding: 10px 10px 8px 14px; }
+#box:focus-within { border-color: var(--accent); }
+#input { display: block; width: 100%; border: 0; outline: 0; background: none; resize: none; max-height: 220px; padding: 0; }
+#tools { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+#tools label { color: var(--dim); font-size: 14px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+input[type=checkbox] { accent-color: var(--accent); }
+#foot { text-align: center; margin: 8px 0 0; }
+
+.center { min-height: 100%; display: grid; place-content: center; justify-items: start; gap: 12px; max-width: 460px; margin: 0 auto; }
+.center h1 { font-size: 24px; line-height: 1.35; margin: 0; }
+.center p { margin: 0; }
+progress { width: 100%; height: 8px; accent-color: var(--accent); }
+.try { display: grid; gap: 6px; justify-items: start; }
+.try button { border-color: var(--line); text-align: left; }
+
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); padding: 22px; width: min(440px, 90vw); }
+dialog::backdrop { background: rgb(0 0 0 / .4); }
+dialog h2 { margin: 0 0 14px; font-size: 18px; }
+dialog input[type=text] { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: none; margin: 4px 0 14px; }
+dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+@media (max-width: 640px) { body { grid-template-columns: minmax(0, 1fr); } aside { display: none; } }
+</style>
+</head>
+<body>
+<aside>
+  <button id="new">+ 새 대화</button>
+  <ul id="chats"></ul>
+  <button id="settings">설정과 정보</button>
+</aside>
+<main>
+  <div id="log" aria-live="polite"></div>
+  <form id="form" hidden>
+    <div class="col">
+      <div id="box">
+        <textarea id="input" rows="1" placeholder="무엇이든 물어보세요" aria-label="메시지"></textarea>
+        <div id="tools">
+          <label title="답하기 전에 먼저 풀이를 생각합니다. 어려운 문제에 좋지만 훨씬 오래 걸려요."><input type="checkbox" id="think"> 깊게 생각하기</label>
+          <button class="main" id="send">보내기</button>
+        </div>
+      </div>
+      <p id="foot" class="note">틀린 답을 할 수 있어요. 중요한 내용은 꼭 확인하세요.</p>
+    </div>
+  </form>
+</main>
+<dialog id="dialog">
+  <form method="dialog">
+    <h2>설정과 정보</h2>
+    <label for="name">AI 이름</label>
+    <input type="text" id="name" maxlength="20">
+    <p class="note">대화는 이 컴퓨터에만 저장되고 밖으로 보내지 않아요.<br>모델 폴더: <span id="folder"></span></p>
+    <p class="note">Qwen3.5-4B (Apache-2.0, © 2026 Alibaba Cloud)를 추가 학습했고, llama.cpp (MIT, © The ggml authors)로 실행합니다. Qwen 이나 Alibaba Cloud 의 공식 제품이 아닙니다. 전체 라이선스는 프로그램 폴더의 licenses 에 있어요.</p>
+    <div class="row"><button type="button" id="cancel">취소</button><button class="main" value="save">저장</button></div>
+  </form>
+</dialog>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+};
+
+// ---------- 저장 ----------
+const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+let chats = read("chats", []);
+let name = read("name", "모아");
+let current = null;   // 지금 보고 있는 대화
+let running = null;   // 답을 만드는 중이면 AbortController
+let phase = "";
+
+function save() {
+  // 저장 공간이 차면 오래된 대화부터 지웁니다
+  for (;;) {
+    try { localStorage.setItem("chats", JSON.stringify(chats)); return; }
+    catch { if (chats.length <= 1) return; chats.pop(); }
+  }
+}
+
+// ---------- 마크다운 (글자는 모두 textContent 로 넣어서 HTML 이 실행되지 않습니다) ----------
+function inline(text) {
+  const out = document.createDocumentFragment();
+  const rule = /`([^`\n]+)`|\*\*(.+?)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|(?<![\w*])\*([^*\s][^*\n]*?)\*(?![\w*])/g;
+  let last = 0;
+  for (const m of text.matchAll(rule)) {
+    out.append(text.slice(last, m.index));
+    if (m[1] !== undefined) out.append(el("code", { textContent: m[1] }));
+    else if (m[2] !== undefined) out.append(el("strong", {}, inline(m[2])));
+    else if (m[3] !== undefined) out.append(el("a", { href: m[4], target: "_blank", rel: "noreferrer noopener", textContent: m[3] }));
+    else out.append(el("em", {}, inline(m[5])));
+    last = m.index + m[0].length;
+  }
+  out.append(text.slice(last));
+  return out;
+}
+
+function codeBlock(lang, code) {
+  const copy = el("button", { type: "button", textContent: "복사" });
+  copy.onclick = async () => {
+    await navigator.clipboard.writeText(code);
+    copy.textContent = "복사했어요";
+    setTimeout(() => { copy.textContent = "복사"; }, 1500);
+  };
+  return el("div", { className: "block" },
+    el("header", {}, el("span", { textContent: lang || "코드" }), copy),
+    el("pre", {}, el("code", { textContent: code })));
+}
+
+const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+
+function markdown(text) {
+  const out = document.createDocumentFragment();
+  const lines = text.split("\n");
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    let m;
+    if ((m = line.match(/^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)/))) {
+      const body = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(m[2]); i++) body.push(lines[i].startsWith(m[1]) ? lines[i].slice(m[1].length) : lines[i]);
+      i++;
+      out.append(codeBlock(m[3], body.join("\n")));
+    } else if (!line.trim()) {
+      i++;
+    } else if ((m = line.match(/^#{1,6}\s+(.*)/))) {
+      out.append(el("h3", {}, inline(m[1]))); i++;
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      out.append(el("hr")); i++;
+    } else if (line.includes("|") && /^\s*\|?[\s:|-]+$/.test(lines[i + 1] ?? "") && lines[i + 1].includes("-")) {
+      const table = el("table", {}, el("tr", {}, ...cells(line).map((c) => el("th", {}, inline(c)))));
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) table.append(el("tr", {}, ...cells(lines[i]).map((c) => el("td", {}, inline(c)))));
+      out.append(el("div", { className: "scroll" }, table));
+    } else if (/^\s*>/.test(line)) {
+      const body = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) body.push(lines[i].replace(/^\s*>\s?/, ""));
+      out.append(el("blockquote", {}, markdown(body.join("\n"))));
+    } else if ((m = line.match(/^(\s*)([-*+]|\d+[.)])\s+/))) {
+      // 같은 깊이의 항목을 모으고, 더 깊은 줄은 그 항목 안에서 다시 해석합니다
+      const depth = m[1].length;
+      const ordered = /\d/.test(m[2]);
+      const list = el(ordered ? "ol" : "ul");
+      if (ordered) list.start = parseInt(m[2], 10);
+      const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)/;
+      while (i < lines.length) {
+        const n = lines[i].match(item);
+        if (!n || n[1].length > depth + 1 || n[1].length < depth || /\d/.test(n[2]) !== ordered) break;
+        const inner = [];
+        for (i++; i < lines.length; i++) {
+          const next = lines[i];
+          if (next.trim() === "") {
+            const after = lines.slice(i).find((l) => l.trim());
+            if (after && after.match(/^\s*/)[0].length > depth) { inner.push(""); continue; }
+            if (after && item.test(after) && after.match(/^\s*/)[0].length === depth) continue;
+            break;
+          }
+          if (next.match(/^\s*/)[0].length <= depth) break;
+          inner.push(next);
+        }
+        const cut = Math.min(...inner.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length));
+        list.append(el("li", {}, inline(n[3]), markdown(inner.map((l) => l.slice(cut)).join("\n"))));
+      }
+      out.append(list);
+    } else {
+      const p = el("p");
+      for (let first = true; i < lines.length && lines[i].trim() && (first || !/^\s*(`{3}|~{3}|#{1,6}\s|>|[-*+]\s|\d+[.)]\s)/.test(lines[i])); i++, first = false) {
+        if (!first) p.append(el("br"));
+        p.append(inline(lines[i]));
+      }
+      out.append(p);
+    }
+  }
+  return out;
+}
+
+// ---------- 화면 ----------
+function aiMessage(turn, live) {
+  const box = el("div", { className: "ai" });
+  if (turn.thinking) {
+    const d = el("details", { className: "think", open: live && !turn.content },
+      el("summary", { textContent: live && !turn.content ? "생각하는 중" : "생각한 과정" }), el("div", { textContent: turn.thinking.trim() }));
+    box.append(d);
+  }
+  if (turn.content) box.append(markdown(turn.content));
+  else if (live && !turn.thinking) box.append(el("p", { className: "note wait", textContent: "답을 준비하고 있어요" }));
+  if (turn.note) box.append(el("p", { className: turn.bad ? "bad" : "note", textContent: turn.note }));
+  return box;
+}
+
+function drawList() {
+  $("chats").replaceChildren(...chats.map((chat) => {
+    const open = el("button", { className: "open", textContent: chat.title, title: chat.title });
+    open.onclick = () => { if (!running) { current = chat; draw(); } };
+    const del = el("button", { className: "del", textContent: "×", ariaLabel: `"${chat.title}" 지우기` });
+    del.onclick = () => {
+      if (running || !confirm(`"${chat.title}" 대화를 지울까요?`)) return;
+      chats = chats.filter((c) => c !== chat);
+      if (current === chat) current = null;
+      save(); draw();
+    };
+    return el("li", { className: chat === current ? "on" : "" }, open, del);
+  }));
+}
+
+const EXAMPLES = ["파이썬으로 숫자 맞히기 게임 만들어줘", "이 문장 자연스럽게 고쳐줘: ", "재귀함수를 쉽게 설명해줘"];
+
+function draw() {
+  document.title = name;
+  drawList();
+  $("form").hidden = phase !== "ready";
+  if (phase !== "ready") return;
+  const col = el("div", { className: "col" });
+  if (!current) {
+    const list = el("div", { className: "try" }, ...EXAMPLES.map((text) => {
+      const b = el("button", { type: "button", textContent: text });
+      b.onclick = () => { $("input").value = text; grow(); $("input").focus(); };
+      return b;
+    }));
+    $("log").replaceChildren(el("div", { className: "center" }, el("h1", { textContent: "무엇을 도와드릴까요?" }), list));
+  } else {
+    for (const turn of current.turns) col.append(turn.role === "user" ? el("div", { className: "mine", textContent: turn.content }) : aiMessage(turn, false));
+    $("log").replaceChildren(col);
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+  $("input").focus();
+}
+
+function grow() {
+  const box = $("input");
+  box.style.height = "auto";
+  box.style.height = box.scrollHeight + "px";
+}
+
+// ---------- 준비 화면 ----------
+const gb = (n) => (n / 1e9).toFixed(1) + "GB";
+let speed = [];
+
+function setup(state) {
+  const go = (label) => {
+    const b = el("button", { className: "main", type: "button", textContent: label });
+    b.onclick = async () => { b.disabled = true; await post("/api/start", {}); poll(); };
+    return b;
+  };
+  let body;
+  if (state.phase === "need_model") {
+    body = [el("h1", { textContent: "처음 한 번만 AI 모델을 받을게요" }),
+      el("p", { textContent: `${gb(state.total)}를 내려받아요. 다 받으면 인터넷 없이도 쓸 수 있어요.` }),
+      state.done ? el("p", { className: "note", textContent: "지난번에 받던 부분부터 이어서 받아요." }) : "", go("받기 시작")];
+  } else if (state.phase === "downloading") {
+    const now = Date.now();
+    speed = [...speed.filter((s) => now - s[0] < 10000), [now, state.done]];
+    const rate = (state.done - speed[0][1]) / Math.max(1, (now - speed[0][0]) / 1000);
+    const left = rate > 0 ? Math.ceil((state.total - state.done) / rate / 60) : 0;
+    body = [el("h1", { textContent: "모델을 받고 있어요" }), el("progress", { max: state.total, value: state.done }),
+      el("p", { className: "note", textContent: `${gb(state.done)} / ${gb(state.total)}` + (left ? ` · 약 ${left}분 남음` : "") })];
+  } else if (state.phase === "checking") {
+    body = [el("h1", { textContent: "받은 파일을 확인하고 있어요" }), el("progress")];
+  } else if (state.phase === "error") {
+    body = [el("h1", { textContent: "문제가 생겼어요" }), el("p", { textContent: state.message }), go("다시 시도")];
+  } else {
+    body = [el("h1", { textContent: "AI를 깨우고 있어요" }), el("progress"), el("p", { className: "note", textContent: "컴퓨터에 따라 1분쯤 걸릴 수 있어요." })];
+  }
+  $("log").replaceChildren(el("div", { className: "center" }, ...body));
+}
+
+const post = (url, body, signal) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+
+let timer = 0;
+async function poll() {
+  clearTimeout(timer);
+  let state;
+  try { state = await (await fetch("/api/state")).json(); }
+  catch { state = { phase: "error", message: "프로그램이 꺼졌어요. 이 창을 닫고 다시 열어 주세요." }; }
+  $("folder").textContent = state.folder ?? "";
+  const changed = state.phase !== phase;
+  phase = state.phase;
+  if (phase === "ready") { if (changed) draw(); }
+  else if (!running && (changed || phase === "downloading")) { draw(); setup(state); }
+  timer = setTimeout(poll, phase === "ready" ? 4000 : 1000);
+}
+
+// ---------- 대화 ----------
+async function ask(text) {
+  if (!current) {
+    current = { title: text.replace(/\s+/g, " ").slice(0, 40), turns: [] };
+    chats.unshift(current);
+  } else {
+    chats = [current, ...chats.filter((c) => c !== current)];
+  }
+  const chat = current;
+  chat.turns.push({ role: "user", content: text });
+  // 실패해서 답이 비어 있는 차례는 모델에 보내지 않습니다
+  const history = [];
+  for (let i = 0; i < chat.turns.length; i++) {
+    const next = chat.turns[i + 1];
+    if (chat.turns[i].role === "user" && next && !next.content) { i++; continue; }
+    history.push({ role: chat.turns[i].role, content: chat.turns[i].content });
+  }
+  save(); draw();
+
+  const answer = { role: "assistant", content: "", thinking: "" };
+  let node = aiMessage(answer, true);
+  const col = $("log").firstElementChild;
+  col.append(node);
+  const log = $("log");
+  log.scrollTop = log.scrollHeight;
+  let pending = false;
+  const redraw = () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+      const next = aiMessage(answer, Boolean(running));
+      node.replaceWith(next);
+      node = next;
+      if (stick) log.scrollTop = log.scrollHeight;
+    });
+  };
+
+  running = new AbortController();
+  $("send").textContent = "멈추기";
+  try {
+    const response = await post("/api/chat", { name, think: $("think").checked, messages: history }, running.signal);
+    if (!response.ok) throw new Error((await response.text()).trim());
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "", finished = false;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") { finished = true; continue; }
+        const json = JSON.parse(data);
+        if (json.error) throw new Error("답을 만드는 중에 문제가 생겼어요.");
+        const choice = json.choices?.[0];
+        answer.thinking += choice?.delta?.reasoning_content ?? "";
+        answer.content += choice?.delta?.content ?? "";
+        if (choice?.finish_reason === "length") answer.note = "답이 길어서 여기서 멈췄어요. \"계속\"이라고 보내면 이어서 써요.";
+      }
+      redraw();
+    }
+    if (!finished) throw new Error("답이 중간에 끊겼어요. 다시 보내 주세요.");
+  } catch (error) {
+    if (error.name === "AbortError") answer.note = "멈췄어요.";
+    else { answer.note = error instanceof TypeError ? "프로그램과 연결이 끊겼어요. 다시 보내 주세요." : error.message; answer.bad = true; }
+  }
+  running = null;
+  chat.turns.push(answer);
+  $("send").textContent = "보내기";
+  save(); redraw(); poll();
+  $("input").focus();
+}
+
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  if (running) { running.abort(); return; }
+  const text = $("input").value.trim();
+  if (!text) return;
+  $("input").value = "";
+  grow();
+  ask(text);
+};
+$("input").oninput = grow;
+$("input").onkeydown = (event) => {
+  // isComposing: 한글을 조합하는 중에 누른 Enter 는 보내기로 치지 않습니다
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!running) $("form").requestSubmit();
+  }
+};
+$("new").onclick = () => { if (!running) { current = null; draw(); } };
+$("settings").onclick = () => { $("name").value = name; $("dialog").returnValue = ""; $("dialog").showModal(); };
+$("cancel").onclick = () => $("dialog").close();
+$("dialog").onclose = () => {
+  if ($("dialog").returnValue !== "save") return;
+  name = $("name").value.trim() || "모아";
+  localStorage.setItem("name", JSON.stringify(name));
+  document.title = name;
+};
+
+new EventSource("/api/alive"); // 이 연결이 끊기면(창을 닫으면) 프로그램도 꺼집니다
+poll();
+</script>
+</body>
+</html>

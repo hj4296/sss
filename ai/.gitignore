@@ -1,6 +1,8 @@
 # 모델 가중치는 수 GB 라서 git 에 넣지 않습니다
 outputs/
 *.safetensors
+!adapter/*.safetensors
 *.gguf
+!windows/moa-lora.gguf
 __pycache__/
 .venv/

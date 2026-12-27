@@ -33,12 +33,16 @@ const (
 	appPort = 17860 // 고정해야 창을 다시 열어도 대화 기록(localStorage)이 남습니다
 
 	modelFile = "Qwen3.5-4B-Q4_K_M.gguf"
-	modelSize = 3032091584
-	modelHash = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
-	modelURL  = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/" + modelFile
 
 	contextTokens = 16384
 	answerTokens  = 4096
+)
+
+// 기반 모델. 버전을 고정하고 해시를 확인합니다. (var 인 이유는 테스트에서 바꾸기 위해서입니다)
+var (
+	modelSize int64 = 3032091584
+	modelHash       = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
+	modelURL        = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/" + modelFile
 )
 
 //go:embed ui.html
@@ -139,7 +143,7 @@ func (a *app) serveState(w http.ResponseWriter, _ *http.Request) {
 	defer a.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"phase": a.phase, "message": a.message, "done": a.done.Load(), "total": int64(modelSize), "folder": a.data,
+		"phase": a.phase, "message": a.message, "done": a.done.Load(), "total": modelSize, "folder": a.data,
 	})
 }
 
