@@ -136,7 +136,7 @@ dialog input[type=text] { width: 100%; padding: 7px 10px; border: 1px solid var(
     <label for="name">AI 이름</label>
     <input type="text" id="name" maxlength="20">
     <p class="note">대화는 이 컴퓨터에만 저장되고 밖으로 보내지 않아요.<br>모델 폴더: <span id="folder"></span></p>
-    <p class="note">4B는 Qwen3.5-4B를 추가 학습한 모델이고, 9B와 35B는 Qwen3.5-9B, Qwen3.6-35B-A3B를 그대로 씁니다 (모두 Apache-2.0, © Alibaba Cloud. 압축 파일은 ggml-org 와 unsloth 가 만들었어요). llama.cpp (MIT, © The ggml authors)로 실행합니다. Qwen 이나 Alibaba Cloud 의 공식 제품이 아닙니다. 전체 라이선스는 프로그램 폴더의 licenses 에 있어요.</p>
+    <p class="note">4B는 Qwen3.5-4B를 추가 학습한 모델이고, 나머지는 Qwen3.5-9B, Qwen3.6-35B-A3B, Qwen4-35B-A3B를 그대로 씁니다 (모두 Apache-2.0, © Alibaba Cloud. 압축 파일은 ggml-org 와 unsloth 가 만들었어요). llama.cpp (MIT, © The ggml authors)로 실행합니다. Qwen 이나 Alibaba Cloud 의 공식 제품이 아닙니다. 전체 라이선스는 프로그램 폴더의 licenses 에 있어요.</p>
     <div class="row"><button type="button" id="cancel">취소</button><button class="main" value="save">저장</button></div>
   </form>
 </dialog>
@@ -392,7 +392,7 @@ function showModels() {
 }
 
 function setup(state) {
-  const title = (state.models ?? []).find((m) => m.id === state.model)?.title.split(" ")[0] ?? "";
+  const title = (state.models ?? []).find((m) => m.id === state.model)?.title.replace(/ · (빠름|균형)$| \(.*\)$/, "") ?? "";
   const go = (label) => {
     const b = el("button", { className: "main", type: "button", textContent: label });
     b.onclick = async () => { b.disabled = true; await post("/api/start", {}); poll(); };
@@ -427,7 +427,7 @@ function setup(state) {
       body.push(other);
     }
   } else {
-    body = [el("h1", { textContent: "AI를 깨우고 있어요" }), el("progress"), el("p", { className: "note", textContent: state.model === "35b" ? "큰 모델이라 몇 분 걸릴 수 있어요." : "컴퓨터에 따라 1분쯤 걸릴 수 있어요." })];
+    body = [el("h1", { textContent: "AI를 깨우고 있어요" }), el("progress"), el("p", { className: "note", textContent: state.total > 10e9 ? "큰 모델이라 몇 분 걸릴 수 있어요." : "컴퓨터에 따라 1분쯤 걸릴 수 있어요." })];
   }
   $("log").replaceChildren(el("div", { className: wide ? "center wide" : "center" }, ...body));
 }
@@ -443,7 +443,7 @@ async function poll() {
   $("folder").textContent = state.folder ?? "";
   if (state.models) info = state;
   const using = info.models.find((m) => m.id === info.model);
-  $("model").textContent = using ? `모델: ${using.title.split(" ")[0]} ▾` : "";
+  $("model").textContent = using ? `모델: ${using.title.replace(/ · (빠름|균형)$| \(.*\)$/, "")} ▾` : "";
   const changed = state.phase !== phase;
   phase = state.phase;
   if (phase === "ready") { if (changed) draw(); }

@@ -141,14 +141,14 @@ func (a *app) serveState(w http.ResponseWriter, _ *http.Request) {
 	list := []map[string]any{}
 	for _, m := range models {
 		list = append(list, map[string]any{
-			"id": m.id, "title": m.title, "about": m.about, "needs": m.needs, "size": m.size,
-			"ready": a.has(m), "part": a.partSize(m),
+			"id": m.id, "title": m.title, "about": m.about, "needs": m.needs, "size": m.size(),
+			"ready": a.has(m), "part": a.got(m),
 		})
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"phase": a.phase, "message": a.message, "model": a.model.id, "models": list,
-		"done": a.done.Load(), "total": a.model.size, "folder": a.data,
+		"done": a.done.Load(), "total": a.model.size(), "folder": a.data,
 	})
 }
 
@@ -234,11 +234,13 @@ func (a *app) serveDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "쓰고 있는 모델은 지울 수 없어요", http.StatusConflict)
 		return
 	}
-	for _, path := range []string{a.path(m), a.path(m) + ".part"} {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			log.Println("지우기 실패:", err)
-			http.Error(w, "파일을 지우지 못했어요", http.StatusInternalServerError)
-			return
+	for _, f := range m.files {
+		for _, path := range []string{a.path(f), a.path(f) + ".part"} {
+			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Println("지우기 실패:", err)
+				http.Error(w, "파일을 지우지 못했어요", http.StatusInternalServerError)
+				return
+			}
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -323,15 +325,29 @@ func (e noSpace) Error() string {
 }
 
 func (a *app) download(ctx context.Context) error {
-	part := a.path(a.model) + ".part"
-	a.done.Store(a.partSize(a.model))
+	m := a.model
+	a.done.Store(a.got(m))
 	a.set("downloading", "")
 	const spare = 1 << 30 // 저장 공간을 끝까지 채우면 윈도우가 느려지므로 1GB 를 남깁니다
 	if free, err := diskFree(a.data); err != nil {
 		log.Println("저장 공간 확인 실패:", err)
-	} else if missing := a.model.size - a.done.Load() + spare - free; missing > 0 {
+	} else if missing := m.size() - a.done.Load() + spare - free; missing > 0 {
 		return noSpace{missing}
 	}
+	for _, f := range m.files {
+		if a.hasFile(f) {
+			continue
+		}
+		a.set("downloading", "")
+		if err := a.downloadFile(ctx, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *app) downloadFile(ctx context.Context, want file) error {
+	part := a.path(want) + ".part"
 	var err error
 	for try := 0; try < 5; try++ {
 		if try > 0 {
@@ -344,7 +360,7 @@ func (a *app) download(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err = a.downloadOnce(ctx, part); err == nil {
+		if err = a.downloadOnce(ctx, want, part); err == nil {
 			break
 		}
 	}
@@ -352,14 +368,14 @@ func (a *app) download(ctx context.Context) error {
 		return err
 	}
 	a.set("checking", "")
-	if err := checkHash(part, a.model.hash); err != nil {
+	if err := checkHash(part, want.hash); err != nil {
 		os.Remove(part)
 		return err
 	}
-	return os.Rename(part, a.path(a.model))
+	return os.Rename(part, a.path(want))
 }
 
-func (a *app) downloadOnce(parent context.Context, part string) error {
+func (a *app) downloadOnce(parent context.Context, want file, part string) error {
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -369,11 +385,10 @@ func (a *app) downloadOnce(parent context.Context, part string) error {
 	if err != nil {
 		return err
 	}
-	if have > a.model.size {
+	if have > want.size {
 		have = 0
 	}
-	a.done.Store(have)
-	if have == a.model.size {
+	if have == want.size {
 		return nil
 	}
 	// 30초 동안 한 글자도 못 받으면 끊고 다시 이어받습니다
@@ -381,7 +396,7 @@ func (a *app) downloadOnce(parent context.Context, part string) error {
 	defer cancel()
 	stall := time.AfterFunc(30*time.Second, cancel)
 	defer stall.Stop()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.model.url, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, want.url, nil)
 	if err != nil {
 		return err
 	}
@@ -406,6 +421,7 @@ func (a *app) downloadOnce(parent context.Context, part string) error {
 	if _, err := f.Seek(have, io.SeekStart); err != nil {
 		return err
 	}
+	a.done.Store(a.got(a.model))
 	buffer := make([]byte, 1<<20)
 	for {
 		n, err := response.Body.Read(buffer)
@@ -414,6 +430,7 @@ func (a *app) downloadOnce(parent context.Context, part string) error {
 			if _, err := f.Write(buffer[:n]); err != nil {
 				return err
 			}
+			have += int64(n)
 			a.done.Add(int64(n))
 		}
 		if err == io.EOF {
@@ -423,7 +440,7 @@ func (a *app) downloadOnce(parent context.Context, part string) error {
 			return err
 		}
 	}
-	if a.done.Load() != a.model.size {
+	if have != want.size {
 		return errors.New("파일이 중간에 끊겼습니다")
 	}
 	return f.Close()

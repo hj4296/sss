@@ -22,7 +22,7 @@ func fakeModel(t *testing.T, handler func(data []byte) http.HandlerFunc) (*app, 
 	sum := sha256.Sum256(data)
 	server := httptest.NewServer(handler(data))
 	t.Cleanup(server.Close)
-	m := &model{id: "t", file: "t.gguf", url: server.URL, hash: hex.EncodeToString(sum[:]), size: int64(len(data))}
+	m := &model{id: "t", files: []file{{name: "t.gguf", url: server.URL, hash: hex.EncodeToString(sum[:]), size: int64(len(data))}}}
 	return &app{data: t.TempDir(), addr: "127.0.0.1:17860", model: m}, data
 }
 
@@ -34,7 +34,7 @@ func serveAll(data []byte) http.HandlerFunc {
 
 func checkSaved(t *testing.T, a *app, want []byte) {
 	t.Helper()
-	got, err := os.ReadFile(a.path(a.model))
+	got, err := os.ReadFile(a.path(a.model.files[0]))
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("받은 파일이 다릅니다: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestDownloadWhenServerIgnoresRange(t *testing.T) {
 	a, data := fakeModel(t, func(data []byte) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.Write(data) }
 	})
-	os.WriteFile(a.path(a.model)+".part", []byte("앞부분"), 0o644)
+	os.WriteFile(a.path(a.model.files[0])+".part", []byte("앞부분"), 0o644)
 	if err := a.download(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -137,13 +137,13 @@ func TestCancelKeepsPart(t *testing.T) {
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("취소한 뒤에도 다시 연결했습니다")
 	}
-	if got := a.partSize(a.model); got == 0 || got > int64(len(data)/2) {
+	if got := a.got(a.model); got == 0 || got > int64(len(data)/2) {
 		t.Fatalf("받은 부분이 남지 않았습니다: %d", got)
 	}
 }
 
 func TestNotEnoughDisk(t *testing.T) {
-	a := &app{data: t.TempDir(), model: &model{file: "t", size: 1 << 60}}
+	a := &app{data: t.TempDir(), model: &model{files: []file{{name: "t", size: 1 << 60}}}}
 	var full noSpace
 	if err := a.download(context.Background()); !errors.As(err, &full) {
 		t.Fatalf("저장 공간 오류가 아닙니다: %v", err)
@@ -151,12 +151,17 @@ func TestNotEnoughDisk(t *testing.T) {
 }
 
 func TestModels(t *testing.T) {
-	files := map[string]bool{}
+	names := map[string]bool{}
 	for _, m := range models {
-		if len(m.hash) != 64 || m.size == 0 || !strings.HasSuffix(m.url, "/"+m.file) || files[m.file] || findModel(m.id) != m {
+		if len(m.files) == 0 || m.tokens == 0 || findModel(m.id) != m {
 			t.Errorf("%s 설정이 잘못됐습니다", m.id)
 		}
-		files[m.file] = true
+		for _, f := range m.files {
+			if len(f.hash) != 64 || f.size == 0 || !strings.HasSuffix(f.url, "/"+f.name) || names[f.name] {
+				t.Errorf("%s 설정이 잘못됐습니다", f.name)
+			}
+			names[f.name] = true
+		}
 	}
 	a := &app{data: t.TempDir()}
 	if a.savedModel().id != "4b" {
@@ -210,7 +215,7 @@ func TestStartIgnoredWhileBusy(t *testing.T) {
 func TestDelete(t *testing.T) {
 	a := &app{data: t.TempDir(), model: models[0], phase: "ready"}
 	for _, m := range models[:2] {
-		os.WriteFile(a.path(m), nil, 0o644)
+		os.WriteFile(a.path(m.files[0]), nil, 0o644)
 	}
 	for i, want := range []int{http.StatusConflict, http.StatusNoContent} {
 		w := httptest.NewRecorder()
@@ -219,10 +224,38 @@ func TestDelete(t *testing.T) {
 			t.Errorf("%s: %d", models[i].id, w.Code)
 		}
 	}
-	if _, err := os.Stat(a.path(models[0])); err != nil {
+	if _, err := os.Stat(a.path(models[0].files[0])); err != nil {
 		t.Error("쓰는 모델이 지워졌습니다")
 	}
-	if _, err := os.Stat(a.path(models[1])); err == nil {
+	if _, err := os.Stat(a.path(models[1].files[0])); err == nil {
 		t.Error("지워지지 않았습니다")
+	}
+}
+
+func TestDownloadTwoFiles(t *testing.T) {
+	var asked []string
+	a, data := fakeModel(t, func(data []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			asked = append(asked, r.URL.Path+" "+r.Header.Get("Range"))
+			serveAll(data)(w, r)
+		}
+	})
+	first := a.model.files[0]
+	second := first
+	second.name, second.url = "u.gguf", first.url+"/2"
+	a.model.files = []file{first, second}
+	os.WriteFile(a.path(first), data, 0o644) // 첫 파일은 지난번에 다 받았고
+	os.WriteFile(a.path(second)+".part", data[:1000], 0o644)
+	if a.has(a.model) || a.got(a.model) != first.size+1000 {
+		t.Fatal("받은 크기가 다릅니다", a.got(a.model))
+	}
+	if err := a.download(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !a.has(a.model) || a.done.Load() != a.model.size() {
+		t.Fatal("덜 받았습니다", a.done.Load())
+	}
+	if len(asked) != 1 || asked[0] != "/2 bytes=1000-" {
+		t.Fatal("둘째 파일만 이어받아야 합니다", asked)
 	}
 }

@@ -32,13 +32,14 @@
 | [LLVM OpenMP](https://openmp.llvm.org) | Apache-2.0 WITH LLVM-exception | llama.cpp 에 포함됨 |
 | [Go](https://go.dev), golang.org/x/sys | BSD-3-Clause | 프로그램 본체 |
 
-모델 파일은 zip 에 없고, 사용자가 고른 것을 아래 주소에서 받습니다. 9B 와 35B 는 추가 학습 없이 그대로 씁니다.
+모델 파일은 zip 에 없고, 사용자가 고른 것을 아래 주소에서 받습니다. 4B 가 아닌 모델은 추가 학습 없이 그대로 씁니다.
 
 | 모델 | 원본 | 압축(GGUF) 파일을 만든 곳 | 라이선스 |
 |---|---|---|---|
 | 4B | [Qwen/Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) | [ggml-org](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF) | Apache-2.0 |
 | 9B | [Qwen/Qwen3.5-9B](https://huggingface.co/Qwen/Qwen3.5-9B) | [unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF) | Apache-2.0 |
 | 35B | [Qwen/Qwen3.6-35B-A3B](https://huggingface.co/Qwen/Qwen3.6-35B-A3B) | [unsloth](https://huggingface.co/unsloth/Qwen3.6-35B-A3B-GGUF) | Apache-2.0 |
+| 35B (Qwen4) | [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) | [unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) | Apache-2.0 |
 
 Visual C++ 런타임이 없는 컴퓨터에서는 마이크로소프트 공식 주소에서 설치 파일을 받습니다. zip 에는 들어 있지 않습니다.
 
