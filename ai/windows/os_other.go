@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 )
 
@@ -20,6 +21,11 @@ func runInstaller(string) error       { return nil }
 func openWindow(url string)           { fmt.Println(url) }
 func showError(text string)           { fmt.Fprintln(os.Stderr, text) }
 func cpuCores() []core                { return nil }
+
+func freeRAM() float64 {
+	free, _ := strconv.ParseFloat(os.Getenv("MOA_TEST_FREE_RAM"), 64)
+	return free
+}
 
 func diskFree(dir string) (int64, error) {
 	var info syscall.Statfs_t

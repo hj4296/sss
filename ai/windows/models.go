@@ -14,12 +14,13 @@ import (
 type model struct {
 	id     string
 	title  string
-	about  string // 고르는 화면의 설명
-	needs  string // 필요한 사양
-	self   string // 시스템 프롬프트에 들어가는 자기소개
-	files  []file // 엔진에는 첫 파일만 알려 주면 나머지는 같은 폴더에서 찾습니다
-	lora   bool   // moa-lora.gguf (Qwen3.5-4B 용 추가 학습)를 붙일지
-	tokens int    // 한 대화에서 기억하는 길이
+	about  string  // 고르는 화면의 설명
+	needs  string  // 필요한 사양
+	self   string  // 시스템 프롬프트에 들어가는 자기소개
+	files  []file  // 엔진에는 첫 파일만 알려 주면 나머지는 같은 폴더에서 찾습니다
+	ram    float64 // 그래픽 메모리 8GB 를 채우고도 필요한 램(GB). 0 이면 확인하지 않습니다
+	lora   bool    // moa-lora.gguf (Qwen3.5-4B 용 추가 학습)를 붙일지
+	tokens int     // 한 대화에서 기억하는 길이
 }
 
 type file struct {
@@ -67,7 +68,7 @@ var models = []*model{
 		// 전문가(MoE) 모델이라 한 번에 3B 만큼만 계산합니다. 13.7GB 를 그래픽 메모리와 램에 나눠 담습니다.
 		// 더 큰 파일(Q3_K_S 15.4GB 이상)은 그래픽 메모리 8GB + 램 16GB 에서 윈도우가 쓸 자리가 남지 않습니다.
 		id: "35b", title: "35B · Qwen3.6", self: "Alibaba Cloud의 Qwen 팀이 공개한 Qwen3.6-35B-A3B 모델",
-		about: "9B보다 똑똑하고, 새 35B보다 메모리를 1GB쯤 덜 써요. 그래픽카드와 램에 나눠 올려서 써요. 쓸 때는 게임이나 크롬 창을 닫아 주세요.",
+		about: "9B보다 똑똑해요. 그래픽카드와 램에 나눠 올려서 써요. 쓸 때는 게임이나 크롬 창을 닫아 주세요.",
 		needs: "그래픽 메모리 8GB와 램 16GB 이상 (RTX 4060 + 16GB에 맞춘 설정), SSD.",
 		files: []file{{
 			name: "Qwen3.6-35B-A3B-UD-IQ3_S.gguf",
@@ -75,26 +76,27 @@ var models = []*model{
 			hash: "66a3ca888ce13482b40c333db2432c0ebde3a7b13754fc29f0c6f5e89703ec66",
 			size: 13676723168,
 		}},
-		tokens: 32768,
+		ram: 9, tokens: 32768,
 	},
 	{
 		// 둘째 파일은 11.5GB 짜리 n-gram 사전(PLE)입니다. 엔진이 SSD 에 둔 채 필요한 줄만 읽어서
-		// 램을 거의 쓰지 않습니다 (--lazy-mode 기본값 auto). 메모리에는 첫 파일만 13.9GiB 올라갑니다.
+		// 램을 거의 쓰지 않습니다 (--lazy-mode 기본값 auto). 메모리에는 첫 파일만 올라갑니다.
+		// 1GB 큰 IQ2_M 은 램 16GB 인 시험 컴퓨터(그래픽카드 없음)에서 파일을 계속 다시 읽어 초당 0.2 토큰까지 느려졌습니다.
 		id: "qwen4", title: "35B · Qwen4 (최신)", self: "Alibaba Cloud의 Qwen 팀이 공개한 Qwen4-35B-A3B 모델",
-		about: "2026년 12월에 나온 가장 새로운 모델이에요. 메모리를 가장 많이 써요. 쓸 때는 게임이나 크롬 창을 닫아 주세요.",
-		needs: "그래픽 메모리 8GB와 램 16GB 이상 (RTX 4060 + 16GB에 맞춘 설정), SSD에 빈 공간 28GB.",
+		about: "2026년 12월에 나온 가장 새로운 모델이에요. 그래픽카드와 램, SSD에 나눠 올려서 써요. 쓸 때는 게임이나 크롬 창을 닫아 주세요.",
+		needs: "그래픽 메모리 8GB와 램 16GB 이상 (RTX 4060 + 16GB에 맞춘 설정), SSD에 빈 공간 27GB.",
 		files: []file{{
-			name: "Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
-			url:  huggingFace + "unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00001-of-00002.gguf",
-			hash: "8d1e8959bfc6d8311ddb67caf71b3334fccff0d74550abccf89b92babd1327cd",
-			size: 15092736096,
+			name: "Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf",
+			url:  huggingFace + "unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf",
+			hash: "b3564a9210e118b22a3062d741ab28a8e1038f6a94ae9b8e0ae3217cb368f8c4",
+			size: 14020075616,
 		}, {
-			name: "Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf",
-			url:  huggingFace + "unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_M/Qwen4-35B-A3B-UD-IQ2_M-00002-of-00002.gguf",
+			name: "Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
+			url:  huggingFace + "unsloth/Qwen4-35B-A3B-GGUF/resolve/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
 			hash: "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
 			size: 11520258240,
 		}},
-		tokens: 16384, // 32768 로 늘리면 램을 0.4GB 더 씁니다
+		ram: 9, tokens: 16384, // 32768 로 늘리면 램을 0.4GB 더 씁니다
 	},
 }
 

@@ -53,6 +53,7 @@ type app struct {
 	mu      sync.Mutex
 	phase   string // need_runtime, installing, need_model, downloading, checking, starting, ready, error
 	message string
+	note    string // 쓰는 동안 입력칸 아래에 보여 줄 주의
 	model   *model
 	cancel  context.CancelFunc // 받는 중일 때 멈추는 함수
 	engine  *engine
@@ -147,7 +148,7 @@ func (a *app) serveState(w http.ResponseWriter, _ *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"phase": a.phase, "message": a.message, "model": a.model.id, "models": list,
+		"phase": a.phase, "message": a.message, "note": a.note, "model": a.model.id, "models": list,
 		"done": a.done.Load(), "total": a.model.size(), "folder": a.data,
 	})
 }
@@ -478,6 +479,15 @@ func (a *app) startEngine() {
 		return
 	}
 	a.backend = fmt.Sprintf("http://127.0.0.1:%d", port)
+	// 램이 모자라면 엔진이 SSD 를 계속 다시 읽어서 훨씬 느려집니다
+	note := ""
+	if free := freeRAM(); free > 0 && free < a.model.ram {
+		note = fmt.Sprintf("비어 있는 램이 %.1fGB라서 많이 느릴 수 있어요. 이 모델은 %.0fGB쯤 필요하니 다른 프로그램을 닫고 다시 열어 주세요.", free, a.model.ram)
+		log.Println(note)
+	}
+	a.mu.Lock()
+	a.note = note
+	a.mu.Unlock()
 	args := a.engineArgs(a.model, port)
 	log.Println("엔진 설정:", strings.Join(args, " "))
 	cmd := exec.Command(filepath.Join(a.dir, "engine", engineName), args...)

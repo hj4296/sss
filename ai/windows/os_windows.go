@@ -25,6 +25,20 @@ func diskFree(dir string) (int64, error) {
 	return int64(free), err
 }
 
+// freeRAM 은 지금 비어 있는 램(GB)입니다. 알 수 없으면 0 입니다.
+func freeRAM() float64 {
+	var info struct {
+		length, load                                                          uint32
+		total, avail, totalPage, availPage, totalVirtual, availVirtual, extra uint64
+	}
+	info.length = uint32(unsafe.Sizeof(info))
+	if ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
+		log.Println("램 확인 실패:", err)
+		return 0
+	}
+	return float64(info.avail) / 1e9
+}
+
 // cpuCores 는 윈도우에 CPU 코어 구성을 물어봅니다. 알 수 없으면 비어 있습니다.
 func cpuCores() []core {
 	const relationProcessorCore = 0

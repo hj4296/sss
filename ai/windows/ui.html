@@ -443,6 +443,8 @@ async function poll() {
   $("folder").textContent = state.folder ?? "";
   if (state.models) info = state;
   const using = info.models.find((m) => m.id === info.model);
+  $("foot").textContent = state.note || "틀린 답을 할 수 있어요. 중요한 내용은 꼭 확인하세요.";
+  $("foot").classList.toggle("bad", Boolean(state.note));
   $("model").textContent = using ? `모델: ${using.title.replace(/ · (빠름|균형)$| \(.*\)$/, "")} ▾` : "";
   const changed = state.phase !== phase;
   phase = state.phase;
