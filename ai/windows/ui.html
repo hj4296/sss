@@ -77,7 +77,7 @@ details.think div { white-space: pre-wrap; border-left: 2px solid var(--line); p
 #box { border: 1px solid var(--line); border-radius: 12px; background: light-dark(#fff, #222327); padding: 10px 10px 8px 14px; }
 #box:focus-within { border-color: var(--accent); }
 #input { display: block; width: 100%; border: 0; outline: 0; background: none; resize: none; max-height: 220px; padding: 0; }
-#tools { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+#tools { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 6px; }
 #tools label { color: var(--dim); font-size: 14px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
 input[type=checkbox] { accent-color: var(--accent); }
 #foot { text-align: center; margin: 8px 0 0; }
@@ -89,11 +89,22 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .try { display: grid; gap: 6px; justify-items: start; }
 .try button { border-color: var(--line); text-align: left; }
 
+.models { display: grid; gap: 10px; width: 100%; }
+.model { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.model.on { border-color: var(--accent); }
+.model h3 { margin: 0 0 2px; font-size: 16px; }
+.model p { margin: 0 0 4px; }
+.model .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+.center.wide { max-width: 560px; justify-items: stretch; }
+.center.wide button.link, .link { color: var(--dim); }
+#model { color: var(--dim); font-size: 14px; margin-right: auto; }
+
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); padding: 22px; width: min(440px, 90vw); }
+#picker { width: min(580px, 92vw); }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
 dialog h2 { margin: 0 0 14px; font-size: 18px; }
 dialog input[type=text] { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: none; margin: 4px 0 14px; }
-dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+#dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 @media (max-width: 640px) { body { grid-template-columns: minmax(0, 1fr); } aside { display: none; } }
 </style>
 </head>
@@ -111,6 +122,7 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16
         <textarea id="input" rows="1" placeholder="무엇이든 물어보세요" aria-label="메시지"></textarea>
         <div id="tools">
           <label title="답하기 전에 먼저 풀이를 생각합니다. 어려운 문제에 좋지만 훨씬 오래 걸려요."><input type="checkbox" id="think"> 깊게 생각하기</label>
+          <button type="button" id="model" title="AI 모델 바꾸기"></button>
           <button class="main" id="send">보내기</button>
         </div>
       </div>
@@ -124,9 +136,15 @@ dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16
     <label for="name">AI 이름</label>
     <input type="text" id="name" maxlength="20">
     <p class="note">대화는 이 컴퓨터에만 저장되고 밖으로 보내지 않아요.<br>모델 폴더: <span id="folder"></span></p>
-    <p class="note">Qwen3.5-4B (Apache-2.0, © 2026 Alibaba Cloud)를 추가 학습했고, llama.cpp (MIT, © The ggml authors)로 실행합니다. Qwen 이나 Alibaba Cloud 의 공식 제품이 아닙니다. 전체 라이선스는 프로그램 폴더의 licenses 에 있어요.</p>
+    <p class="note">4B는 Qwen3.5-4B를 추가 학습한 모델이고, 9B와 35B는 Qwen3.5-9B, Qwen3.6-35B-A3B를 그대로 씁니다 (모두 Apache-2.0, © Alibaba Cloud. 압축 파일은 ggml-org 와 unsloth 가 만들었어요). llama.cpp (MIT, © The ggml authors)로 실행합니다. Qwen 이나 Alibaba Cloud 의 공식 제품이 아닙니다. 전체 라이선스는 프로그램 폴더의 licenses 에 있어요.</p>
     <div class="row"><button type="button" id="cancel">취소</button><button class="main" value="save">저장</button></div>
   </form>
+</dialog>
+<dialog id="picker">
+  <h2>AI 모델 바꾸기</h2>
+  <div id="pickerList"></div>
+  <p class="note">모델을 바꿔도 대화는 그대로 이어져요.</p>
+  <form method="dialog" class="row"><button>닫기</button></form>
 </dialog>
 <script>
 "use strict";
@@ -144,6 +162,7 @@ let name = read("name", "모아");
 let current = null;   // 지금 보고 있는 대화
 let running = null;   // 답을 만드는 중이면 AbortController
 let phase = "";
+let info = { models: [] }; // 프로그램이 알려 준 마지막 상태
 
 function save() {
   // 저장 공간이 차면 오래된 대화부터 지웁니다
@@ -334,37 +353,83 @@ function grow() {
 const gb = (n) => (n / 1e9).toFixed(1) + "GB";
 let speed = [];
 
+async function choose(id) {
+  $("picker").close();
+  speed = [];
+  await post("/api/start", { model: id });
+  poll();
+}
+
+function modelList() {
+  const using = phase === "ready" ? info.model : "";
+  return el("div", { className: "models" }, ...info.models.map((m) => {
+    const row = el("div", { className: "row" });
+    if (m.id === using) row.append(el("span", { className: "note", textContent: "지금 쓰고 있어요" }));
+    else {
+      const pick = el("button", { type: "button", className: "main", textContent: m.ready ? "이걸로 쓰기" : m.part ? `이어받기 (${gb(m.part)} / ${gb(m.size)})` : `받기 (${gb(m.size)})` });
+      pick.onclick = () => { pick.disabled = true; choose(m.id); };
+      row.append(pick);
+      if (m.ready || m.part) {
+        const del = el("button", { type: "button", className: "link", textContent: "파일 지우기" });
+        del.onclick = async () => {
+          if (!confirm(`${m.title} 모델 파일을 지울까요? 다시 쓰려면 새로 받아야 해요.`)) return;
+          const response = await post("/api/delete", { model: m.id });
+          if (!response.ok) alert(await response.text());
+          await poll();
+          showModels();
+        };
+        row.append(del);
+      }
+    }
+    return el("div", { className: "model" + (m.id === using ? " on" : "") },
+      el("h3", { textContent: m.title }), el("p", { textContent: m.about }), el("p", { className: "note", textContent: "필요한 사양: " + m.needs }), row);
+  }));
+}
+
+function showModels() {
+  if ($("picker").open) $("pickerList").replaceChildren(modelList());
+  else if (phase !== "ready") setup(info);
+}
+
 function setup(state) {
+  const title = (state.models ?? []).find((m) => m.id === state.model)?.title.split(" ")[0] ?? "";
   const go = (label) => {
     const b = el("button", { className: "main", type: "button", textContent: label });
     b.onclick = async () => { b.disabled = true; await post("/api/start", {}); poll(); };
     return b;
   };
-  let body;
+  let body, wide = false;
   if (state.phase === "need_runtime") {
     body = [el("h1", { textContent: "윈도우 구성 요소를 설치해야 해요" }),
       el("p", { textContent: "마이크로소프트의 Visual C++ 런타임이 없거나 오래된 버전이에요. 공식 설치 파일을 받아서 설치할게요. 관리자 확인 창이 뜨면 [예]를 눌러 주세요." }), go("설치하기")];
   } else if (state.phase === "installing") {
     body = [el("h1", { textContent: "구성 요소를 설치하고 있어요" }), el("progress"), el("p", { className: "note", textContent: "관리자 확인 창이 뜨면 [예]를 눌러 주세요." })];
   } else if (state.phase === "need_model") {
-    body = [el("h1", { textContent: "처음 한 번만 AI 모델을 받을게요" }),
-      el("p", { textContent: `${gb(state.total)}를 내려받아요. 다 받으면 인터넷 없이도 쓸 수 있어요.` }),
-      state.done ? el("p", { className: "note", textContent: "지난번에 받던 부분부터 이어서 받아요." }) : "", go("받기 시작")];
+    body = [el("h1", { textContent: "어떤 AI 모델을 쓸까요?" }),
+      el("p", { textContent: "한 번 받으면 인터넷 없이도 쓸 수 있어요. 나중에 바꾸거나 더 받아도 돼요." }), modelList()];
+    wide = true;
   } else if (state.phase === "downloading") {
     const now = Date.now();
     speed = [...speed.filter((s) => now - s[0] < 10000), [now, state.done]];
     const rate = (state.done - speed[0][1]) / Math.max(1, (now - speed[0][0]) / 1000);
     const left = rate > 0 ? Math.ceil((state.total - state.done) / rate / 60) : 0;
-    body = [el("h1", { textContent: "모델을 받고 있어요" }), el("progress", { max: state.total, value: state.done }),
-      el("p", { className: "note", textContent: `${gb(state.done)} / ${gb(state.total)}` + (left ? ` · 약 ${left}분 남음` : "") })];
+    const stop = el("button", { type: "button", className: "link", textContent: "멈추고 다른 모델 고르기" });
+    stop.onclick = async () => { stop.disabled = true; await post("/api/cancel", {}); poll(); };
+    body = [el("h1", { textContent: `${title} 모델을 받고 있어요` }), el("progress", { max: state.total, value: state.done }),
+      el("p", { className: "note", textContent: `${gb(state.done)} / ${gb(state.total)}` + (left ? ` · 약 ${left}분 남음` : "") }), stop];
   } else if (state.phase === "checking") {
     body = [el("h1", { textContent: "받은 파일을 확인하고 있어요" }), el("progress")];
   } else if (state.phase === "error") {
     body = [el("h1", { textContent: "문제가 생겼어요" }), el("p", { textContent: state.message }), go("다시 시도")];
+    if (state.models) {
+      const other = el("button", { type: "button", className: "link", textContent: "다른 모델 고르기" });
+      other.onclick = () => { $("pickerList").replaceChildren(modelList()); $("picker").showModal(); };
+      body.push(other);
+    }
   } else {
-    body = [el("h1", { textContent: "AI를 깨우고 있어요" }), el("progress"), el("p", { className: "note", textContent: "컴퓨터에 따라 1분쯤 걸릴 수 있어요." })];
+    body = [el("h1", { textContent: "AI를 깨우고 있어요" }), el("progress"), el("p", { className: "note", textContent: state.model === "35b" ? "큰 모델이라 몇 분 걸릴 수 있어요." : "컴퓨터에 따라 1분쯤 걸릴 수 있어요." })];
   }
-  $("log").replaceChildren(el("div", { className: "center" }, ...body));
+  $("log").replaceChildren(el("div", { className: wide ? "center wide" : "center" }, ...body));
 }
 
 const post = (url, body, signal) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
@@ -376,6 +441,9 @@ async function poll() {
   try { state = await (await fetch("/api/state")).json(); }
   catch { state = { phase: "error", message: "프로그램이 꺼졌어요. 이 창을 닫고 다시 열어 주세요." }; }
   $("folder").textContent = state.folder ?? "";
+  if (state.models) info = state;
+  const using = info.models.find((m) => m.id === info.model);
+  $("model").textContent = using ? `모델: ${using.title.split(" ")[0]} ▾` : "";
   const changed = state.phase !== phase;
   phase = state.phase;
   if (phase === "ready") { if (changed) draw(); }
@@ -477,6 +545,7 @@ $("input").onkeydown = (event) => {
     if (!running) $("form").requestSubmit();
   }
 };
+$("model").onclick = () => { if (!running) { $("pickerList").replaceChildren(modelList()); $("picker").showModal(); } };
 $("new").onclick = () => { if (!running) { current = null; draw(); } };
 $("settings").onclick = () => { $("name").value = name; $("dialog").returnValue = ""; $("dialog").showModal(); };
 $("cancel").onclick = () => $("dialog").close();

@@ -15,6 +15,33 @@ import (
 
 const engineName = "llama-server.exe"
 
+func diskFree(dir string) (int64, error) {
+	path, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return 0, err
+	}
+	var free uint64
+	err = windows.GetDiskFreeSpaceEx(path, &free, nil, nil)
+	return int64(free), err
+}
+
+// cpuCores 는 윈도우에 CPU 코어 구성을 물어봅니다. 알 수 없으면 비어 있습니다.
+func cpuCores() []core {
+	const relationProcessorCore = 0
+	call := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetLogicalProcessorInformationEx")
+	var size uint32
+	call.Call(relationProcessorCore, 0, uintptr(unsafe.Pointer(&size)))
+	if size == 0 {
+		return nil
+	}
+	data := make([]byte, size)
+	if ok, _, err := call.Call(relationProcessorCore, uintptr(unsafe.Pointer(&data[0])), uintptr(unsafe.Pointer(&size))); ok == 0 {
+		log.Println("CPU 확인 실패:", err)
+		return nil
+	}
+	return parseCores(data[:size])
+}
+
 // startHidden 은 검은 콘솔 창 없이 실행하고, 이 프로그램이 어떻게 꺼지든 엔진도 함께 꺼지게 묶습니다.
 func startHidden(cmd *exec.Cmd) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}

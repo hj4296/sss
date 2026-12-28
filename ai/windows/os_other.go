@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"syscall"
 )
 
 const engineName = "llama-server"
@@ -18,3 +19,10 @@ func runtimeReady() bool              { return os.Getenv("MOA_TEST_NO_RUNTIME") 
 func runInstaller(string) error       { return nil }
 func openWindow(url string)           { fmt.Println(url) }
 func showError(text string)           { fmt.Fprintln(os.Stderr, text) }
+func cpuCores() []core                { return nil }
+
+func diskFree(dir string) (int64, error) {
+	var info syscall.Statfs_t
+	err := syscall.Statfs(dir, &info)
+	return int64(info.Bavail) * int64(info.Bsize), err
+}

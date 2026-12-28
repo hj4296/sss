@@ -4,8 +4,11 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,10 +22,8 @@ func fakeModel(t *testing.T, handler func(data []byte) http.HandlerFunc) (*app, 
 	sum := sha256.Sum256(data)
 	server := httptest.NewServer(handler(data))
 	t.Cleanup(server.Close)
-	size, hash, url := modelSize, modelHash, modelURL
-	t.Cleanup(func() { modelSize, modelHash, modelURL = size, hash, url })
-	modelSize, modelHash, modelURL = int64(len(data)), hex.EncodeToString(sum[:]), server.URL
-	return &app{data: t.TempDir(), addr: "127.0.0.1:17860"}, data
+	m := &model{id: "t", file: "t.gguf", url: server.URL, hash: hex.EncodeToString(sum[:]), size: int64(len(data))}
+	return &app{data: t.TempDir(), addr: "127.0.0.1:17860", model: m}, data
 }
 
 func serveAll(data []byte) http.HandlerFunc {
@@ -33,12 +34,12 @@ func serveAll(data []byte) http.HandlerFunc {
 
 func checkSaved(t *testing.T, a *app, want []byte) {
 	t.Helper()
-	got, err := os.ReadFile(a.modelPath())
+	got, err := os.ReadFile(a.path(a.model))
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("받은 파일이 다릅니다: %v", err)
 	}
-	if !a.modelReady() {
-		t.Fatal("modelReady 가 false 입니다")
+	if !a.has(a.model) {
+		t.Fatal("has 가 false 입니다")
 	}
 }
 
@@ -57,7 +58,7 @@ func TestDownloadResumesAfterDrop(t *testing.T) {
 			serveAll(data)(w, r)
 		}
 	})
-	if err := a.download(); err != nil {
+	if err := a.download(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	checkSaved(t, a, data)
@@ -70,8 +71,8 @@ func TestDownloadWhenServerIgnoresRange(t *testing.T) {
 	a, data := fakeModel(t, func(data []byte) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) { w.Write(data) }
 	})
-	os.WriteFile(a.modelPath()+".part", []byte("앞부분"), 0o644)
-	if err := a.download(); err != nil {
+	os.WriteFile(a.path(a.model)+".part", []byte("앞부분"), 0o644)
+	if err := a.download(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	checkSaved(t, a, data)
@@ -83,10 +84,10 @@ func TestDamagedDownloadIsRejected(t *testing.T) {
 		bad[100] ^= 1
 		return serveAll(bad)
 	})
-	if a.download() == nil {
+	if a.download(context.Background()) == nil {
 		t.Fatal("손상된 파일을 받아들였습니다")
 	}
-	if a.modelReady() {
+	if a.has(a.model) {
 		t.Fatal("손상된 파일이 남았습니다")
 	}
 }
@@ -114,5 +115,114 @@ func TestOnlyLocal(t *testing.T) {
 		if w.Code != c.want {
 			t.Errorf("%+v → %d", c, w.Code)
 		}
+	}
+}
+
+func TestCancelKeepsPart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	a, data := fakeModel(t, func(data []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "3200000")
+			w.Write(data[:len(data)/2])
+			w.(http.Flusher).Flush()
+			time.Sleep(200 * time.Millisecond)
+			cancel()
+			<-r.Context().Done()
+		}
+	})
+	start := time.Now()
+	if err := a.download(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("취소가 아닌 오류: %v", err)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Fatal("취소한 뒤에도 다시 연결했습니다")
+	}
+	if got := a.partSize(a.model); got == 0 || got > int64(len(data)/2) {
+		t.Fatalf("받은 부분이 남지 않았습니다: %d", got)
+	}
+}
+
+func TestNotEnoughDisk(t *testing.T) {
+	a := &app{data: t.TempDir(), model: &model{file: "t", size: 1 << 60}}
+	var full noSpace
+	if err := a.download(context.Background()); !errors.As(err, &full) {
+		t.Fatalf("저장 공간 오류가 아닙니다: %v", err)
+	}
+}
+
+func TestModels(t *testing.T) {
+	files := map[string]bool{}
+	for _, m := range models {
+		if len(m.hash) != 64 || m.size == 0 || !strings.HasSuffix(m.url, "/"+m.file) || files[m.file] || findModel(m.id) != m {
+			t.Errorf("%s 설정이 잘못됐습니다", m.id)
+		}
+		files[m.file] = true
+	}
+	a := &app{data: t.TempDir()}
+	if a.savedModel().id != "4b" {
+		t.Error("이전 버전에서 쓰던 모델은 4B 입니다")
+	}
+	os.WriteFile(a.choiceFile(), []byte("35b"), 0o644)
+	if a.savedModel().id != "35b" {
+		t.Error("고른 모델을 기억하지 못합니다")
+	}
+	for _, m := range models {
+		if got := strings.Contains(strings.Join(a.engineArgs(m, 1), " "), "--lora"); got != (m.id == "4b") {
+			t.Errorf("%s: 추가 학습은 4B 에만 붙어야 합니다", m.id)
+		}
+	}
+}
+
+// i5-13400F: P 코어 6개(스레드 12개) + E 코어 4개
+func TestCPUArgs(t *testing.T) {
+	var data []byte
+	add := func(class byte, mask uint64) {
+		b := make([]byte, 48)
+		binary.LittleEndian.PutUint32(b[4:], 48)
+		b[9] = class
+		binary.LittleEndian.PutUint16(b[30:], 1)
+		binary.LittleEndian.PutUint64(b[32:], mask)
+		data = append(data, b...)
+	}
+	for i := 0; i < 6; i++ {
+		add(1, 3<<(2*i))
+	}
+	for i := 12; i < 16; i++ {
+		add(0, 1<<i)
+	}
+	if got := strings.Join(cpuArgs(parseCores(data)), " "); got != "--threads 6 --cpu-mask fff" {
+		t.Error(got)
+	}
+	if got := cpuArgs(parseCores(data[:6*48])); got != nil {
+		t.Error("코어가 모두 같으면 기본값을 써야 합니다", got)
+	}
+}
+
+func TestStartIgnoredWhileBusy(t *testing.T) {
+	a := &app{data: t.TempDir(), model: models[0], phase: "downloading"}
+	w := httptest.NewRecorder()
+	a.serveStart(w, httptest.NewRequest("POST", "/api/start", strings.NewReader(`{"model":"35b"}`)))
+	if a.model != models[0] || a.phase != "downloading" {
+		t.Fatal("받는 중에 모델이 바뀌었습니다")
+	}
+}
+
+func TestDelete(t *testing.T) {
+	a := &app{data: t.TempDir(), model: models[0], phase: "ready"}
+	for _, m := range models[:2] {
+		os.WriteFile(a.path(m), nil, 0o644)
+	}
+	for i, want := range []int{http.StatusConflict, http.StatusNoContent} {
+		w := httptest.NewRecorder()
+		a.serveDelete(w, httptest.NewRequest("POST", "/api/delete", strings.NewReader(`{"model":"`+models[i].id+`"}`)))
+		if w.Code != want {
+			t.Errorf("%s: %d", models[i].id, w.Code)
+		}
+	}
+	if _, err := os.Stat(a.path(models[0])); err != nil {
+		t.Error("쓰는 모델이 지워졌습니다")
+	}
+	if _, err := os.Stat(a.path(models[1])); err == nil {
+		t.Error("지워지지 않았습니다")
 	}
 }

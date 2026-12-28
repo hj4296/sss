@@ -37,11 +37,18 @@ GUIDE = """모아 - 내 컴퓨터에서 돌아가는 AI
 2. Moa.exe 를 더블클릭하세요.
 3. "Windows의 PC 보호" 창이 뜨면 [추가 정보] → [실행] 을 누르세요.
    개인이 만든 프로그램이라 서명이 없어서 나오는 안내입니다.
-4. 처음 한 번만 [받기 시작] 을 눌러 AI 모델(3.0GB)을 받습니다. 그 뒤로는 인터넷 없이 쓸 수 있습니다.
+4. AI 모델을 하나 골라 받습니다. 받은 뒤로는 인터넷 없이 쓸 수 있습니다.
+   나중에 입력칸 아래의 모델 이름을 눌러 바꾸거나 더 받을 수 있습니다.
+
+[ 어떤 모델을 고를까요? ]
+- 4B  (3.0GB)  가볍고 빠릅니다. 램 8GB 이상이면 됩니다. 그래픽카드가 없어도 됩니다.
+- 9B  (5.7GB)  4B 보다 똑똑합니다. 그래픽 메모리 8GB 또는 램 16GB 가 필요합니다.
+- 35B (13.7GB) 가장 똑똑합니다. 그래픽 메모리 8GB 와 램 16GB 가 필요합니다. (RTX 4060 + 16GB 에 맞춘 설정)
+  쓸 때는 게임, 크롬처럼 메모리를 많이 쓰는 프로그램을 닫아 주세요. SSD 에 두어야 합니다.
 
 [ 필요한 사양 ]
-- 윈도우 10 / 11 (64비트), 메모리 8GB 이상 (16GB 권장), 저장 공간 4GB
-- 그래픽카드가 있으면 자동으로 사용해서 더 빠릅니다. 없어도 됩니다.
+- 윈도우 10 / 11 (64비트), 고른 모델 크기보다 1GB 넉넉한 저장 공간
+- 그래픽카드가 있으면 자동으로 사용합니다. 느리면 그래픽 드라이버를 최신으로 업데이트해 보세요.
 
 [ 끄기와 지우기 ]
 - 창을 닫으면 몇 초 뒤 AI 도 함께 꺼집니다.
@@ -70,7 +77,7 @@ def main():
     lora = HERE / "moa-lora.gguf"
     if not lora.exists():
         raise SystemExit("windows/moa-lora.gguf 가 없습니다. README 의 학습 과정을 먼저 돌리세요.")
-    (HERE / "prompt.txt").write_text(system_prompt("{name}") + "\n", encoding="utf-8", newline="\n")
+    (HERE / "prompt.txt").write_text(system_prompt("{name}", "{self}") + "\n", encoding="utf-8", newline="\n")
     exe = ROOT / "outputs/Moa.exe"
     exe.parent.mkdir(exist_ok=True)
     subprocess.run(

@@ -32,23 +32,13 @@ import (
 const (
 	appPort = 17860 // 고정해야 창을 다시 열어도 대화 기록(localStorage)이 남습니다
 
-	modelFile = "Qwen3.5-4B-Q4_K_M.gguf"
-
-	contextTokens = 16384
-	answerTokens  = 4096
-)
-
-// 기반 모델. 버전을 고정하고 해시를 확인합니다. (var 인 이유는 테스트에서 바꾸기 위해서입니다)
-var (
-	modelSize int64 = 3032091584
-	modelHash       = "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14"
-	modelURL        = "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/" + modelFile
+	answerTokens = 4096
 )
 
 //go:embed ui.html
 var page []byte
 
-// build.py 가 ai/config.py 에서 만듭니다. {name} 자리에 AI 이름이 들어갑니다.
+// build.py 가 ai/config.py 에서 만듭니다. {name} 자리에 AI 이름, {self} 자리에 모델 소개가 들어갑니다.
 //
 //go:embed prompt.txt
 var prompt string
@@ -63,8 +53,10 @@ type app struct {
 	mu      sync.Mutex
 	phase   string // need_runtime, installing, need_model, downloading, checking, starting, ready, error
 	message string
+	model   *model
+	cancel  context.CancelFunc // 받는 중일 때 멈추는 함수
+	engine  *engine
 	done    atomic.Int64
-	engine  *exec.Cmd
 
 	windows  atomic.Int64
 	lastSeen atomic.Int64
@@ -99,15 +91,15 @@ func main() {
 	mux.HandleFunc("GET /api/state", a.serveState)
 	mux.HandleFunc("GET /api/alive", a.serveAlive)
 	mux.HandleFunc("POST /api/start", a.serveStart)
+	mux.HandleFunc("POST /api/cancel", a.serveCancel)
+	mux.HandleFunc("POST /api/delete", a.serveDelete)
 	mux.HandleFunc("POST /api/chat", a.serveChat)
 	go func() { log.Println(http.Serve(listener, a.onlyLocal(mux))) }()
 
-	if info, err := os.Stat(a.modelPath() + ".part"); err == nil {
-		a.done.Store(info.Size())
-	}
+	a.model = a.savedModel()
 	if !runtimeReady() {
 		a.set("need_runtime", "")
-	} else if a.modelReady() {
+	} else if a.has(a.model) {
 		go a.startEngine()
 	} else {
 		a.set("need_model", "")
@@ -146,9 +138,17 @@ func (a *app) servePage(w http.ResponseWriter, _ *http.Request) {
 func (a *app) serveState(w http.ResponseWriter, _ *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	list := []map[string]any{}
+	for _, m := range models {
+		list = append(list, map[string]any{
+			"id": m.id, "title": m.title, "about": m.about, "needs": m.needs, "size": m.size,
+			"ready": a.has(m), "part": a.partSize(m),
+		})
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"phase": a.phase, "message": a.message, "done": a.done.Load(), "total": modelSize, "folder": a.data,
+		"phase": a.phase, "message": a.message, "model": a.model.id, "models": list,
+		"done": a.done.Load(), "total": a.model.size, "folder": a.data,
 	})
 }
 
@@ -187,12 +187,21 @@ func (a *app) fail(message string, err error) {
 	a.set("error", message)
 }
 
-// serveStart 는 사용자가 "설치하기", "받기 시작", "다시 시도" 를 눌렀을 때 불립니다.
-func (a *app) serveStart(w http.ResponseWriter, _ *http.Request) {
+// serveStart 는 사용자가 모델을 고르거나 "설치하기", "다시 시도" 를 눌렀을 때 불립니다.
+func (a *app) serveStart(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Model string `json:"model"`
+	}
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 1000)).Decode(&in)
+	picked := findModel(in.Model) // 비어 있으면 지금 모델 그대로
 	a.mu.Lock()
 	from := a.phase
-	idle := from == "need_runtime" || from == "need_model" || from == "error"
+	idle := from == "need_runtime" || from == "need_model" || from == "error" ||
+		(from == "ready" && picked != nil && picked != a.model)
 	if idle {
+		if picked != nil {
+			a.model = picked
+		}
 		a.phase, a.message = "starting", ""
 	}
 	a.mu.Unlock()
@@ -202,7 +211,41 @@ func (a *app) serveStart(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// serveCancel 은 모델 받기를 멈춥니다. 받은 부분은 남겨 두고 다음에 이어받습니다.
+func (a *app) serveCancel(w http.ResponseWriter, _ *http.Request) {
+	a.mu.Lock()
+	if a.cancel != nil {
+		a.cancel()
+	}
+	a.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// serveDelete 는 쓰지 않는 모델 파일을 지웁니다.
+func (a *app) serveDelete(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Model string `json:"model"`
+	}
+	json.NewDecoder(http.MaxBytesReader(w, r.Body, 1000)).Decode(&in)
+	m := findModel(in.Model)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if m == nil || (m == a.model && a.phase != "need_model" && a.phase != "error") {
+		http.Error(w, "쓰고 있는 모델은 지울 수 없어요", http.StatusConflict)
+		return
+	}
+	for _, path := range []string{a.path(m), a.path(m) + ".part"} {
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Println("지우기 실패:", err)
+			http.Error(w, "파일을 지우지 못했어요", http.StatusInternalServerError)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (a *app) advance(from string) {
+	a.stopEngine()
 	if !runtimeReady() {
 		a.set("installing", "")
 		// "설치됐지만 재부팅 권장" 도 오류 코드로 오기 때문에 실제로 깔렸는지로 판단합니다
@@ -210,17 +253,38 @@ func (a *app) advance(from string) {
 			a.fail("구성 요소를 설치하지 못했습니다. 다시 시도하거나, "+runtimeURL+" 을 직접 받아 설치한 뒤 다시 열어 주세요.", fmt.Errorf("런타임 설치: %v", err))
 			return
 		}
-		if !a.modelReady() && from == "need_runtime" {
-			a.set("need_model", "") // 3GB 를 받기 전에 한 번 더 확인을 받습니다
+		if !a.has(a.model) && from == "need_runtime" {
+			a.set("need_model", "") // 몇 GB 를 받기 전에 어떤 모델을 받을지 고릅니다
 			return
 		}
 	}
-	if !a.modelReady() {
-		a.set("downloading", "")
-		if err := a.download(); err != nil {
-			a.fail("모델을 받지 못했습니다. 인터넷 연결과 남은 저장 공간(4GB 이상)을 확인해 주세요. 받은 부분은 저장돼 있어 이어서 받습니다.", err)
+	if !a.has(a.model) {
+		ctx, cancel := context.WithCancel(context.Background())
+		a.mu.Lock()
+		a.cancel = cancel
+		a.mu.Unlock()
+		err := a.download(ctx)
+		stopped := ctx.Err() != nil
+		a.mu.Lock()
+		a.cancel = nil
+		a.mu.Unlock()
+		cancel()
+		var full noSpace
+		switch {
+		case err == nil:
+		case stopped:
+			a.set("need_model", "")
+			return
+		case errors.As(err, &full):
+			a.fail(full.Error(), err)
+			return
+		default:
+			a.fail("모델을 받지 못했습니다. 인터넷 연결을 확인해 주세요. 받은 부분은 저장돼 있어 이어서 받습니다.", err)
 			return
 		}
+	}
+	if err := os.WriteFile(a.choiceFile(), []byte(a.model.id), 0o644); err != nil {
+		log.Println("고른 모델 저장 실패:", err)
 	}
 	a.startEngine()
 }
@@ -251,22 +315,36 @@ func (a *app) installRuntime() error {
 	return runInstaller(path)
 }
 
-func (a *app) modelPath() string { return filepath.Join(a.data, modelFile) }
+// noSpace 는 저장 공간이 모자랄 때의 오류입니다.
+type noSpace struct{ missing int64 }
 
-func (a *app) modelReady() bool {
-	info, err := os.Stat(a.modelPath())
-	return err == nil && info.Size() == modelSize
+func (e noSpace) Error() string {
+	return fmt.Sprintf("저장 공간이 부족해요. %.1fGB 를 더 비운 뒤 다시 시도해 주세요.", float64(e.missing)/1e9)
 }
 
-func (a *app) download() error {
-	part := a.modelPath() + ".part"
+func (a *app) download(ctx context.Context) error {
+	part := a.path(a.model) + ".part"
+	a.done.Store(a.partSize(a.model))
+	a.set("downloading", "")
+	const spare = 1 << 30 // 저장 공간을 끝까지 채우면 윈도우가 느려지므로 1GB 를 남깁니다
+	if free, err := diskFree(a.data); err != nil {
+		log.Println("저장 공간 확인 실패:", err)
+	} else if missing := a.model.size - a.done.Load() + spare - free; missing > 0 {
+		return noSpace{missing}
+	}
 	var err error
 	for try := 0; try < 5; try++ {
 		if try > 0 {
 			log.Println("다시 연결:", err)
-			time.Sleep(time.Duration(try) * 2 * time.Second)
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(try) * 2 * time.Second):
+			}
 		}
-		if err = a.downloadOnce(part); err == nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err = a.downloadOnce(ctx, part); err == nil {
 			break
 		}
 	}
@@ -274,14 +352,14 @@ func (a *app) download() error {
 		return err
 	}
 	a.set("checking", "")
-	if err := checkHash(part); err != nil {
+	if err := checkHash(part, a.model.hash); err != nil {
 		os.Remove(part)
 		return err
 	}
-	return os.Rename(part, a.modelPath())
+	return os.Rename(part, a.path(a.model))
 }
 
-func (a *app) downloadOnce(part string) error {
+func (a *app) downloadOnce(parent context.Context, part string) error {
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -291,19 +369,19 @@ func (a *app) downloadOnce(part string) error {
 	if err != nil {
 		return err
 	}
-	if have > modelSize {
+	if have > a.model.size {
 		have = 0
 	}
 	a.done.Store(have)
-	if have == modelSize {
+	if have == a.model.size {
 		return nil
 	}
 	// 30초 동안 한 글자도 못 받으면 끊고 다시 이어받습니다
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stall := time.AfterFunc(30*time.Second, cancel)
 	defer stall.Stop()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, modelURL, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.model.url, nil)
 	if err != nil {
 		return err
 	}
@@ -345,13 +423,13 @@ func (a *app) downloadOnce(part string) error {
 			return err
 		}
 	}
-	if a.done.Load() != modelSize {
+	if a.done.Load() != a.model.size {
 		return errors.New("파일이 중간에 끊겼습니다")
 	}
 	return f.Close()
 }
 
-func checkHash(path string) error {
+func checkHash(path, want string) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -361,10 +439,18 @@ func checkHash(path string) error {
 	if _, err := io.Copy(h, f); err != nil {
 		return err
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != modelHash {
+	if got := hex.EncodeToString(h.Sum(nil)); got != want {
 		return fmt.Errorf("모델 파일이 손상됐습니다 (%s)", got)
 	}
 	return nil
+}
+
+// engine 은 돌고 있는 llama-server 입니다.
+type engine struct {
+	cmd      *exec.Cmd
+	exited   chan struct{} // 꺼지면 닫힙니다
+	err      error
+	stopping atomic.Bool // 일부러 끄는 중
 }
 
 func (a *app) startEngine() {
@@ -375,10 +461,9 @@ func (a *app) startEngine() {
 		return
 	}
 	a.backend = fmt.Sprintf("http://127.0.0.1:%d", port)
-	cmd := exec.Command(filepath.Join(a.dir, "engine", engineName),
-		"-m", a.modelPath(), "--lora", filepath.Join(a.dir, "moa-lora.gguf"),
-		"--host", "127.0.0.1", "--port", fmt.Sprint(port),
-		"-c", fmt.Sprint(contextTokens), "-np", "1", "--jinja", "--no-webui")
+	args := a.engineArgs(a.model, port)
+	log.Println("엔진 설정:", strings.Join(args, " "))
+	cmd := exec.Command(filepath.Join(a.dir, "engine", engineName), args...)
 	cmd.Dir = filepath.Join(a.dir, "engine")
 	cmd.Env = append(os.Environ(), "LLAMA_API_KEY="+a.key)
 	if f, err := os.Create(filepath.Join(a.data, "engine.log")); err == nil {
@@ -389,16 +474,19 @@ func (a *app) startEngine() {
 		a.fail("AI 엔진을 실행하지 못했습니다. 압축을 모두 풀었는지, 백신이 engine 폴더를 막지 않았는지 확인해 주세요.", err)
 		return
 	}
+	e := &engine{cmd: cmd, exited: make(chan struct{})}
 	a.mu.Lock()
-	a.engine = cmd
+	a.engine = e
 	a.mu.Unlock()
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	go func() {
+		e.err = cmd.Wait()
+		close(e.exited)
+	}()
 
 	for ready := false; !ready; {
 		select {
-		case err := <-exited:
-			a.fail("AI 엔진이 꺼졌습니다. 다른 프로그램을 닫아 메모리를 비운 뒤 다시 시도해 주세요. (메모리 8GB 이상 필요)", fmt.Errorf("시작 중 종료: %v", err))
+		case <-e.exited:
+			a.fail("AI 엔진이 꺼졌습니다. 다른 프로그램을 닫아 메모리를 비우거나 더 작은 모델을 골라 주세요.", fmt.Errorf("시작 중 종료: %v", e.err))
 			return
 		case <-time.After(500 * time.Millisecond):
 			if response, err := http.Get(a.backend + "/health"); err == nil {
@@ -409,16 +497,25 @@ func (a *app) startEngine() {
 	}
 	a.set("ready", "")
 	go func() {
-		a.fail("AI 엔진이 갑자기 꺼졌습니다. 다시 시도를 눌러 주세요.", fmt.Errorf("종료: %v", <-exited))
+		<-e.exited
+		if !e.stopping.Load() {
+			a.fail("AI 엔진이 갑자기 꺼졌습니다. 다시 시도를 눌러 주세요.", fmt.Errorf("종료: %v", e.err))
+		}
 	}()
 }
 
+// stopEngine 은 엔진을 끄고, 메모리를 다 돌려줄 때까지 기다립니다.
 func (a *app) stopEngine() {
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.engine != nil && a.engine.Process != nil {
-		a.engine.Process.Kill()
+	e := a.engine
+	a.engine = nil
+	a.mu.Unlock()
+	if e == nil {
+		return
 	}
+	e.stopping.Store(true)
+	e.cmd.Process.Kill()
+	<-e.exited
 }
 
 type turn struct {
@@ -437,14 +534,14 @@ func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	ready := a.phase == "ready"
+	ready, m := a.phase == "ready", a.model
 	a.mu.Unlock()
 	if !ready {
 		http.Error(w, "AI 가 아직 준비되지 않았습니다", http.StatusServiceUnavailable)
 		return
 	}
-	system := turn{"system", strings.ReplaceAll(strings.TrimSpace(prompt), "{name}", in.Name)}
-	messages, err := a.fit(r.Context(), system, in.Messages)
+	system := turn{"system", strings.NewReplacer("{name}", in.Name, "{self}", m.self).Replace(strings.TrimSpace(prompt))}
+	messages, err := a.fit(r.Context(), system, in.Messages, m.tokens/2)
 	if err != nil {
 		log.Println("길이 확인 실패:", err)
 		http.Error(w, "질문이 너무 길어요. 나눠서 보내 주세요.", http.StatusRequestEntityTooLarge)
@@ -457,9 +554,11 @@ func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Think {
 		body["temperature"], body["top_p"] = 1.0, 0.95
-		body["max_tokens"] = answerTokens * 2
+		body["max_tokens"] = m.tokens / 2
 		// 추가 학습은 짧은 답변 위주라 추론까지 짧아집니다. 깊게 생각할 때는 기반 모델 그대로 씁니다
-		body["lora"] = []map[string]any{{"id": 0, "scale": 0}}
+		if m.lora {
+			body["lora"] = []map[string]any{{"id": 0, "scale": 0}}
+		}
 	}
 	response, err := a.call(r.Context(), "/v1/chat/completions", body)
 	if err != nil {
@@ -485,8 +584,8 @@ func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// fit 은 대화가 모델이 기억할 수 있는 길이를 넘으면 오래된 것부터 뺍니다.
-func (a *app) fit(ctx context.Context, system turn, history []turn) ([]turn, error) {
+// fit 은 대화가 limit 토큰을 넘으면 오래된 것부터 뺍니다. 나머지 절반은 답을 쓸 자리입니다.
+func (a *app) fit(ctx context.Context, system turn, history []turn, limit int) ([]turn, error) {
 	for {
 		messages := append([]turn{system}, history...)
 		var all strings.Builder
@@ -506,7 +605,7 @@ func (a *app) fit(ctx context.Context, system turn, history []turn) ([]turn, err
 			return nil, err
 		}
 		// 메시지마다 붙는 구분 기호 몫으로 10 토큰씩 여유를 둡니다
-		if len(out.Tokens)+10*len(messages) <= contextTokens-2*answerTokens {
+		if len(out.Tokens)+10*len(messages) <= limit {
 			return messages, nil
 		}
 		if len(history) <= 2 {
