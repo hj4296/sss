@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -550,6 +551,21 @@ type turn struct {
 	Content string `json:"content"`
 }
 
+// 많이 압축한 Qwen4 는 한국어 답의 절반쯤에 중국어 단어를 섞어서, 엔진이 한자를 고르지 못하게 막습니다.
+const noHanja = `root ::= [^\u3400-\u9FFF\uF900-\uFAFF]*`
+
+var hanjaWords = regexp.MustCompile(`(?i)\p{Han}|[\x{3040}-\x{30FF}]|한자|한문|중국|일본|대만|홍콩|사자성어|고사성어|chinese|japanese|hanja|kanji`)
+
+// wantsHanja 는 한자가 필요한 대화인지 봅니다. 앞에서 한 번 물었으면 이어지는 질문에도 풀어 둡니다.
+func wantsHanja(messages []turn) bool {
+	for _, m := range messages {
+		if m.Role == "user" && hanjaWords.MatchString(m.Content) {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name     string `json:"name"`
@@ -582,6 +598,9 @@ func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 		"messages": messages, "stream": true, "max_tokens": answerTokens,
 		"temperature": 0.7, "top_p": 0.8, "top_k": 20, "min_p": 0,
 		"chat_template_kwargs": map[string]any{"enable_thinking": in.Think},
+	}
+	if !wantsHanja(in.Messages) {
+		body["grammar"] = noHanja
 	}
 	if in.Think {
 		body["temperature"], body["top_p"] = 1.0, 0.95

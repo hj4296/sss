@@ -259,3 +259,20 @@ func TestDownloadTwoFiles(t *testing.T) {
 		t.Fatal("둘째 파일만 이어받아야 합니다", asked)
 	}
 }
+
+func TestWantsHanja(t *testing.T) {
+	for text, want := range map[string]bool{
+		"오늘 저녁 메뉴 추천해줘": false, "What is a black hole?": false,
+		"'안녕'을 중국어로 번역해줘": true, "내 이름을 한자로 써줘": true, "學校가 무슨 뜻이야?": true, "ありがとう 뜻": true,
+	} {
+		if got := wantsHanja([]turn{{"user", text}}); got != want {
+			t.Errorf("%s: %v", text, got)
+		}
+	}
+	if !wantsHanja([]turn{{"user", "사자성어 알려줘"}, {"assistant", "一石二鳥"}, {"user", "하나 더"}}) {
+		t.Error("이어지는 질문에도 풀려 있어야 합니다")
+	}
+	if wantsHanja([]turn{{"user", "안녕"}, {"assistant", "한자"}, {"user", "응"}}) {
+		t.Error("AI 의 답만으로 풀리면 안 됩니다")
+	}
+}
