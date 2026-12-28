@@ -84,7 +84,7 @@ def ask(url, question, lora_scale=None):
     return choice["message"]["content"], choice["finish_reason"] == "stop"
 
 
-def math_passes(answer, expected):
+def math_passes(answer, expected, question=""):
     """굵게 쓴 결론이 있으면 그것을, 없으면 마지막 줄을 결론으로 봅니다."""
     bold = re.findall(r"\*\*(.+?)\*\*", answer)
     lines = [line for line in answer.splitlines() if line.strip()]
@@ -93,7 +93,8 @@ def math_passes(answer, expected):
     if not lines or found not in clean:
         return False
     first = lines[0].replace(",", "")
-    if len(first) < 30 and found not in first and not re.search(r"[=×÷*/]|이면|니까", first) and re.search(r"\d.*(예요|이에요|입니다)", first):
+    given = set(re.findall(r"\d+(?:\.\d+)?", first)) <= set(re.findall(r"\d+(?:\.\d+)?", question))  # 문제에 나온 숫자를 옮겨 적은 것뿐
+    if not given and len(first) < 30 and found not in first and not re.search(r"[=×÷*/]|이면|니까", first) and re.search(r"\d.*(예요|이에요|입니다)", first):
         return False  # 틀린 결론부터 말한 답
     if any(found in b.replace(",", "") for b in bold):
         return True
@@ -129,9 +130,13 @@ def main():
     with ThreadPoolExecutor(args.parallel) as pool:
         answers = list(pool.map(lambda item: ask(args.url, item[1], args.lora_scale), items))
     rows = []
-    grade = {"코딩": code_passes, "계산": math_passes, "일반": lambda a, c: bool(re.search(c, a))}
+    grade = {
+        "코딩": lambda a, c, q: code_passes(a, c),
+        "계산": math_passes,
+        "일반": lambda a, c, q: bool(re.search(c, a)),
+    }
     for (kind, question, check), (answer, finished) in zip(items, answers):
-        ok = finished and grade[kind](answer, check)  # 같은 말을 반복하다 잘린 답은 실패
+        ok = finished and grade[kind](answer, check, question)  # 같은 말을 반복하다 잘린 답은 실패
         rows.append({"kind": kind, "ok": ok, "question": question, "answer": answer})
         print("통과" if ok else "실패", kind, question)
     for kind in grade:
