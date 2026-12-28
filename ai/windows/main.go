@@ -541,6 +541,10 @@ func (a *app) serveChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	system := turn{"system", strings.NewReplacer("{name}", in.Name, "{self}", m.self).Replace(strings.TrimSpace(prompt))}
+	if !m.lora {
+		// 4B 는 추가 학습으로 답이 짧아졌고, 나머지는 말로 부탁합니다
+		system.Content += " 인사나 자기소개, 같은 결론의 반복 없이 바로 본론부터 답하고, 자세히 알려 달라고 하지 않으면 짧게 답해."
+	}
 	messages, err := a.fit(r.Context(), system, in.Messages, m.tokens/2)
 	if err != nil {
 		log.Println("길이 확인 실패:", err)
