@@ -20,6 +20,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -283,7 +284,7 @@ func (a *app) advance(from string) {
 			a.fail(full.Error(), err)
 			return
 		default:
-			a.fail("모델을 받지 못했습니다. 인터넷 연결을 확인해 주세요. 받은 부분은 저장돼 있어 이어서 받습니다.", err)
+			a.fail(downloadProblem(err), err)
 			return
 		}
 	}
@@ -323,7 +324,7 @@ func (a *app) installRuntime() error {
 type noSpace struct{ missing int64 }
 
 func (e noSpace) Error() string {
-	return fmt.Sprintf("저장 공간이 부족해요. %.1fGB 를 더 비운 뒤 다시 시도해 주세요.", float64(e.missing)/1e9)
+	return fmt.Sprintf("C 드라이브에 빈 공간이 부족해요. %.1fGB 를 더 비운 뒤 다시 시도하거나, 더 작은 모델을 골라 주세요.", float64(e.missing)/1e9)
 }
 
 func (a *app) download(ctx context.Context) error {
@@ -336,6 +337,18 @@ func (a *app) download(ctx context.Context) error {
 	} else if missing := m.size() - a.done.Load() + spare - free; missing > 0 {
 		return noSpace{missing}
 	}
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() { // 받는 동안 컴퓨터가 절전으로 들어가지 않게 합니다
+		for {
+			stayAwake()
+			select {
+			case <-finished:
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
 	for _, f := range m.files {
 		if a.hasFile(f) {
 			continue
@@ -348,44 +361,98 @@ func (a *app) download(ctx context.Context) error {
 	return nil
 }
 
+// 다시 연결하기 전에 기다리는 시간. 절전에서 깨어나거나 공유기가 다시 켜질 때까지 2분쯤 버팁니다.
+var retryWaits = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second, 60 * time.Second}
+
+var (
+	errDamaged = errors.New("모델 파일이 손상됐습니다")
+	errStalled = errors.New("30초 동안 받은 것이 없습니다")
+)
+
+// diskError 는 파일을 저장하다가 난 오류입니다. 다시 연결해도 나아지지 않습니다.
+type diskError struct{ error }
+
+// serverError 는 모델을 나눠 주는 사이트가 거절한 것입니다.
+type serverError string
+
+func (e serverError) Error() string { return "서버 응답 " + string(e) }
+
+// plainError 는 오류에서 아주 긴 주소를 뺍니다.
+func plainError(err error) error {
+	var withURL *url.Error
+	if errors.As(err, &withURL) {
+		return withURL.Err
+	}
+	return err
+}
+
+// downloadProblem 은 받지 못한 이유와 할 일을 알려 줍니다.
+func downloadProblem(err error) string {
+	var disk diskError
+	var server serverError
+	text := "인터넷이 끊겼거나, 백신·VPN·공유기가 huggingface.co 를 막고 있는 것 같아요. 확인한 뒤 다시 시도를 누르면 받던 곳부터 이어서 받아요."
+	switch {
+	case errors.Is(err, errDamaged):
+		text = "받은 파일이 손상돼서 지웠어요. 다시 시도를 누르면 그 파일만 새로 받아요."
+	case errors.As(err, &disk):
+		text = "받은 파일을 저장하지 못했어요. C 드라이브에 빈 공간이 있는지, 백신이 모아를 막지 않았는지 확인한 뒤 다시 시도해 주세요."
+	case errors.As(err, &server):
+		text = "모델을 나눠 주는 사이트(huggingface.co)가 지금 파일을 주지 않아요. 잠시 뒤에 다시 시도해 주세요. 받던 곳부터 이어서 받아요."
+	}
+	return text + "\n\n자세한 이유: " + plainError(err).Error()
+}
+
 func (a *app) downloadFile(ctx context.Context, want file) error {
 	part := a.path(want) + ".part"
-	var err error
-	for try := 0; try < 5; try++ {
-		if try > 0 {
-			log.Println("다시 연결:", err)
-			select {
-			case <-ctx.Done():
-			case <-time.After(time.Duration(try) * 2 * time.Second):
-			}
+	// 큰 파일은 받는 동안 여러 번 끊길 수 있으므로, 조금이라도 더 받았으면 횟수를 처음부터 다시 셉니다
+	var best int64
+	for fails := 0; ; {
+		err := a.downloadOnce(ctx, want, part)
+		if err == nil {
+			break
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err = a.downloadOnce(ctx, want, part); err == nil {
-			break
+		var disk diskError
+		if errors.As(err, &disk) {
+			return err
 		}
-	}
-	if err != nil {
-		return err
+		if info, statErr := os.Stat(part); statErr == nil && info.Size() > best {
+			best, fails = info.Size(), 0
+		}
+		if fails == len(retryWaits) {
+			return err
+		}
+		log.Println("다시 연결:", plainError(err))
+		a.set("downloading", "연결이 끊겨서 다시 잇고 있어요.")
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(retryWaits[fails]):
+		}
+		fails++
 	}
 	a.set("checking", "")
 	if err := checkHash(part, want.hash); err != nil {
 		os.Remove(part)
 		return err
 	}
-	return os.Rename(part, a.path(want))
+	if err := os.Rename(part, a.path(want)); err != nil {
+		return diskError{err}
+	}
+	return nil
 }
 
 func (a *app) downloadOnce(parent context.Context, want file, part string) error {
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return err
+		return diskError{err}
 	}
 	defer f.Close()
 	have, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
-		return err
+		return diskError{err}
 	}
 	if have > want.size {
 		have = 0
@@ -394,9 +461,9 @@ func (a *app) downloadOnce(parent context.Context, want file, part string) error
 		return nil
 	}
 	// 30초 동안 한 글자도 못 받으면 끊고 다시 이어받습니다
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	stall := time.AfterFunc(30*time.Second, cancel)
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	stall := time.AfterFunc(30*time.Second, func() { cancel(errStalled) })
 	defer stall.Stop()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, want.url, nil)
 	if err != nil {
@@ -407,6 +474,9 @@ func (a *app) downloadOnce(parent context.Context, want file, part string) error
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
+		if context.Cause(ctx) == errStalled {
+			return errStalled
+		}
 		return err
 	}
 	defer response.Body.Close()
@@ -415,22 +485,23 @@ func (a *app) downloadOnce(parent context.Context, want file, part string) error
 	case http.StatusOK:
 		have = 0
 	default:
-		return fmt.Errorf("서버 응답 %s", response.Status)
+		return serverError(response.Status)
 	}
 	if err := f.Truncate(have); err != nil {
-		return err
+		return diskError{err}
 	}
 	if _, err := f.Seek(have, io.SeekStart); err != nil {
-		return err
+		return diskError{err}
 	}
 	a.done.Store(a.got(a.model))
+	a.set("downloading", "")
 	buffer := make([]byte, 1<<20)
 	for {
 		n, err := response.Body.Read(buffer)
 		if n > 0 {
 			stall.Reset(30 * time.Second)
 			if _, err := f.Write(buffer[:n]); err != nil {
-				return err
+				return diskError{err}
 			}
 			have += int64(n)
 			a.done.Add(int64(n))
@@ -439,13 +510,19 @@ func (a *app) downloadOnce(parent context.Context, want file, part string) error
 			break
 		}
 		if err != nil {
+			if context.Cause(ctx) == errStalled {
+				return errStalled
+			}
 			return err
 		}
 	}
 	if have != want.size {
 		return errors.New("파일이 중간에 끊겼습니다")
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return diskError{err}
+	}
+	return nil
 }
 
 func checkHash(path, want string) error {
@@ -459,7 +536,7 @@ func checkHash(path, want string) error {
 		return err
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		return fmt.Errorf("모델 파일이 손상됐습니다 (%s)", got)
+		return fmt.Errorf("%w (%s)", errDamaged, got)
 	}
 	return nil
 }

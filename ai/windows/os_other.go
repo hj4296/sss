@@ -20,6 +20,7 @@ func runtimeReady() bool              { return os.Getenv("MOA_TEST_NO_RUNTIME") 
 func runInstaller(string) error       { return nil }
 func openWindow(url string)           { fmt.Println(url) }
 func showError(text string)           { fmt.Fprintln(os.Stderr, text) }
+func stayAwake()                      {}
 func cpuCores() []core                { return nil }
 
 func freeRAM() float64 {

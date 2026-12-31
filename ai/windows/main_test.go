@@ -9,9 +9,12 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -274,5 +277,55 @@ func TestWantsHanja(t *testing.T) {
 	}
 	if wantsHanja([]turn{{"user", "안녕"}, {"assistant", "한자"}, {"user", "응"}}) {
 		t.Error("AI 의 답만으로 풀리면 안 됩니다")
+	}
+}
+
+func TestDownloadSurvivesManyDrops(t *testing.T) {
+	old := retryWaits
+	retryWaits = []time.Duration{0, 0}
+	defer func() { retryWaits = old }()
+	tries := 0
+	a, data := fakeModel(t, func(data []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			tries++
+			var from int
+			fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from)
+			w.Header().Set("Content-Length", strconv.Itoa(len(data)-from))
+			if from > 0 {
+				w.WriteHeader(http.StatusPartialContent)
+			}
+			w.Write(data[from:min(from+200_000, len(data))]) // 조금씩만 보내고 끊습니다
+		}
+	})
+	if err := a.download(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(a.path(a.model.files[0])); !bytes.Equal(got, data) || tries < 10 {
+		t.Fatal("이어받은 파일이 다릅니다", tries)
+	}
+}
+
+func TestDownloadProblem(t *testing.T) {
+	old := retryWaits
+	retryWaits = []time.Duration{0, 0}
+	defer func() { retryWaits = old }()
+	tries := 0
+	a, _ := fakeModel(t, func([]byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { tries++; w.WriteHeader(http.StatusForbidden) }
+	})
+	err := a.download(context.Background())
+	if text := downloadProblem(err); tries != 3 || !strings.Contains(text, "403") || !strings.Contains(text, "사이트") {
+		t.Error(tries, text)
+	}
+	a.model.files[0].url = "http://127.0.0.1:1/?secret=1"
+	if text := downloadProblem(a.download(context.Background())); !strings.Contains(text, "백신") || strings.Contains(text, "secret") {
+		t.Error(text)
+	}
+	a.data = filepath.Join(a.data, "없는 폴더")
+	if text := downloadProblem(a.downloadFile(context.Background(), a.model.files[0])); !strings.Contains(text, "저장하지 못했어요") {
+		t.Error(text)
+	}
+	if text := downloadProblem(fmt.Errorf("%w (abc)", errDamaged)); !strings.Contains(text, "손상") {
+		t.Error(text)
 	}
 }

@@ -25,6 +25,12 @@ func diskFree(dir string) (int64, error) {
 	return int64(free), err
 }
 
+// stayAwake 는 윈도우가 절전으로 들어가기까지의 시간을 처음부터 다시 세게 합니다.
+func stayAwake() {
+	const systemRequired = 1
+	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState").Call(systemRequired)
+}
+
 // freeRAM 은 지금 비어 있는 램(GB)입니다. 알 수 없으면 0 입니다.
 func freeRAM() float64 {
 	var info struct {
