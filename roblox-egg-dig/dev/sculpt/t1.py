@@ -1,0 +1,15 @@
+from fam import *
+PETS=[]
+def P(n,r,f,*a,**k): PETS.append((n,r,lambda s:f(s,*a,**k)))
+P('고양이',1,quad,'F0A04B','FFF3E0','C9742A',L=4.6,ear='cat',nose='cat',tl='thin',mz=(1.7,1,.6),pat='stripe',mark='tiger')
+P('토끼',1,quad,'EDE7E0','FFB9C8','CFC6BC',W=3.2,L=4.2,leg=1.6,ear='bunny',nose='cat',tl='puff',mz=(1.6,1,.5))
+P('아기돼지',1,quad,'F7A6B8','FFD0DA','E27C95',leg=1.4,ear='pig',nose='pig',tl='curl',mz=(1.9,1.3,.8),W=3.8,H=3.4)
+P('젖소',2,quad,'F4F2EE','FFC0C8','35343F',L=6,W=4,H=3.8,leg=2.2,ear='long',horn='small',nose='cow',tl='thin',pat='cow',mark='patch',mz=(2.8,1.5,1.4),hoof='4A4552')
+P('여우',2,quad,'F0601E','FFF6EC','4A1C14',ear='fox',tl='fluff',mz=(1.7,1,1.7),foot='4A1C14',claw=W_,leg=2.6,W=3,eye='white')
+P('늑대',3,quad,'6B7488','D9DEE8','3A4052',ear='fox',tl='fluff',mz=(1.9,1.2,2),claw=W_,L=6,W=3.8,H=3.8,leg=3,eye='glow',g='*FFC928',teeth='fang',mane='8A93A8')
+P('호랑이',4,quad,'F08A24','FFF4E4','2A2430',L=8,W=4.6,H=4.4,leg=3,lw=1.9,hw=5.2,hh=4.2,hd=3.8,ear='round',nose='cat',tl='thin',mz=(2.6,1.6,1.4),claw=W_,eye='angry',pat='stripe',mark='tiger',teeth='saber')
+P('사자왕',5,quad,'E0992F','FFE2AE','7A3A14',L=9,W=5.2,H=5,leg=3.6,lw=2.1,hw=5.4,hh=4.4,hd=4,ear='round',tl='thin',mz=(2.8,1.8,1.7),claw=W_,eye='glow',g='*FFD23A',teeth='fang',mane='9C4A1A',armor=GOLD)
+P('트리케라톱스',4,quad,'4F8A7C','DCCB98','B9552E',L=9,W=5.8,H=5,leg=2.8,lw=2.1,hw=5,hh=4,hd=4.4,horn='tri',nose='beak',mzc='DCCB98',mz=(2.8,2.2,1.9),tl='lizard',claw=BONE,bk='spikes')
+P('스테고사우루스',4,quad,'7FA043','E2E3A8','D9622A',L=10,W=5.4,H=5,leg=2.8,lw=2,hw=3.6,hh=2.8,hd=3.4,tl='spikelizard',bk='plates',claw=BONE,mz=(2.4,1.6,1.8),nose='croc',foot='5D7A2E')
+P('유니콘',5,quad,'F7F3FF','FFA9DC','B58CFF',L=7.5,W=3.6,H=3.8,leg=4,neck=2.4,hw=3.2,hh=3,hd=3,horn='uni',hc='*FFD84A',ear='cat',nose='cow',mz=(2.1,1.6,1.8),tl='mane',bk='mane',hoof=GOLD,wing='gold',wk=.95,g='*FFB0F0',pat='star')
+P('지옥견',6,quad,'2A2536','4B4560','8E1E2C',L=9,W=5.2,H=4.8,leg=4.2,lw=2,hw=4,hh=3.4,hd=3.6,heads=3,ear='fox',mz=(2.3,1.5,2.6),teeth='sharp',eye='glow',eg='*FF3B1F',g='*FF6A1F',bk='flame',tl='flame',claw=BONE,armor='8E1E2C',pat='glow')
