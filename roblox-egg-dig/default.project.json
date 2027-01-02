@@ -1,0 +1,44 @@
+{
+  "name": "땅속에 알 던지기",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "Server": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "$properties": {
+        "CameraMaxZoomDistance": 40
+      },
+      "StarterPlayerScripts": {
+        "Client": { "$path": "src/client" }
+      }
+    },
+    "StarterGui": {
+      "$properties": { "ScreenOrientation": "LandscapeSensor" }
+    },
+    "Players": {
+      "$properties": { "CharacterAutoLoads": true, "RespawnTime": 3 }
+    },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 14,
+        "GeographicLatitude": 30,
+        "Brightness": 2.6,
+        "Ambient": [0.47, 0.47, 0.52],
+        "OutdoorAmbient": [0.55, 0.57, 0.62],
+        "EnvironmentDiffuseScale": 0.4,
+        "EnvironmentSpecularScale": 0.3,
+        "GlobalShadows": true
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "FallenPartsDestroyHeight": -20000,
+        "StreamingEnabled": false
+      }
+    }
+  }
+}
