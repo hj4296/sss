@@ -20,7 +20,7 @@ for i, p in pets do
 		table.insert(gs, { name = g.n, pivot = V3(g.p[1], g.p[2], g.p[3]), parent = g.o + 1 })
 	end
 	local rig = Rig.new(gs, p.kind, p.hi[2], i)
-	local r = math.clamp(math.max(p.hi[1], p.hi[3] - p.lo[3]) * 0.5, 2, 12)
+	local r = math.clamp(math.max(p.hi[1], p.hi[3] - p.lo[3]) * 0.5, 2, 10)
 	local x, z = -24 + ((n - 1) % 4) * 16, if n <= 4 then -13 else 12
 	local b = Brain.new(A, r, rig.reach, x, z, i * 13)
 	b.rest = 0.2 * n

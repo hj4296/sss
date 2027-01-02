@@ -82,7 +82,12 @@ function PetBrain.update(self: any, dt: number, others: { any })
 	self.x += -math.sin(self.yaw) * self.v * dt
 	self.z += -math.cos(self.yaw) * self.v * dt
 	local a, r = self.area, math.min(self.radius, (self.area[3] - self.area[1]) / 2, (self.area[4] - self.area[2]) / 2)
-	self.x, self.z = math.clamp(self.x, a[1] + r, a[3] - r), math.clamp(self.z, a[2] + r, a[4] - r)
+	local nx, nz = math.clamp(self.x, a[1] + r, a[3] - r), math.clamp(self.z, a[2] + r, a[4] - r)
+	if nx ~= self.x or nz ~= self.z then -- 울타리에 막히면 제자리걸음하지 않게
+		self.v *= math.exp(-9 * dt)
+		self.stuck += dt * 6
+	end
+	self.x, self.z = nx, nz
 end
 
 return PetBrain

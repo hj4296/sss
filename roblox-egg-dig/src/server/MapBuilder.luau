@@ -489,18 +489,83 @@ local function statue(parent: Instance, cf: CFrame)
 		part(e, V3(1.3, 1.1, 0.4), cf * ANG(0, k * math.pi / 4, 0) * CF(0, 5.3 + (k % 2) * 0.9, -3.25), if k % 2 == 0 then hex("FFC93C") else hex("F9823A"), { smooth = true, solid = false })
 	end
 end
-local function hills(parent: Instance, rng: any)
-	local m = folder(parent, "언덕")
-	local cs = { hex("63B257"), hex("55A352"), hex("74C05E") }
-	for k = 0, 27 do
-		local a = k / 28 * math.pi * 2
-		local r = rng:NextNumber(0.97, 1.06)
-		local p = V3(math.cos(a) * 232 * r, 0, math.sin(a) * 196 * r)
-		local w, h = rng:NextNumber(52, 86), rng:NextNumber(20, 44)
-		local c = cs[k % 3 + 1]
-		local cf = CF(p) * ANG(0, -a + rng:NextNumber(-0.3, 0.3), 0)
-		taper(m, cf * CF(0, -1, 0), w, w * 1.1, w * 0.55, w * 0.6, h * 0.62, c)
-		taper(m, cf * CF(4, h * 0.6, 3) * ANG(0, 0.5, 0), w * 0.62, w * 0.66, w * 0.26, w * 0.3, h * 0.5, shade(c, 0.12))
+-- 맵 둘레: 높은 갈색 흙벽 + 위에 덮인 연두색 잔디
+local DIRT = { hex("9A6238"), hex("8D5831"), hex("A56C40") }
+local LIME, LIME2, LIMED = hex("8EE04A"), hex("7BD23E"), hex("5FB632")
+local function cliffSide(parent: Instance, cf: CFrame, len: number, rng: any)
+	-- cf: 벽 안쪽 면 가운데, 앞(-Z)이 맵 안쪽
+	local x = -len / 2
+	local k = 0
+	while x < len / 2 - 0.5 do
+		k += 1
+		local w = math.min(rng:NextInteger(5, 8) * 2, len / 2 - x)
+		if len / 2 - x - w < 6 then
+			w = len / 2 - x
+		end
+		local out = (k % 3) * 1.5 + rng:NextInteger(0, 1) -- 들쭉날쭉
+		local h = 34 + (k % 2) * 3 + rng:NextInteger(0, 2) * 2
+		local c = cf * CF(x + w / 2, 0, 0)
+		local d = DIRT[k % 3 + 1]
+		part(parent, V3(w, h, 16), c * CF(0, h / 2, 8 - out), d)
+		part(parent, V3(w, 7, 17), c * CF(0, 3.5, 7.9 - out), shade(d, -0.2)) -- 아래쪽은 진하게
+		part(parent, V3(w, 2, 16.6), c * CF(0, h * 0.55 + (k % 3) * 3, 8 - out), shade(d, 0.1)) -- 지층 줄
+		if k % 2 == 0 then -- 박힌 돌
+			part(parent, V3(4, 3, 1.4), c * CF((k % 3 - 1) * 2.5, 12 + (k % 5) * 3, -out - 0.4), shade(d, -0.14))
+		end
+		if k % 3 == 1 then
+			part(parent, V3(3, 2, 1.2), c * CF(-(k % 2) * 2, 20 + (k % 4) * 2, -out - 0.3), shade(d, 0.14))
+		end
+		-- 잔디 뚜껑
+		local g = if k % 2 == 0 then LIME else LIME2
+		part(parent, V3(w, 3, 19), c * CF(0, h + 1.4, 7.6 - out), g)
+		part(parent, V3(w, 1.2, 18), c * CF(0, h - 0.5, 7.5 - out), LIMED)
+		-- 흘러내리는 잔디
+		local n = math.max(2, math.floor(w / 4))
+		local sw = w / n
+		for i = 1, n do
+			local l = 2 + ((i * 7 + k * 5) % 4) * 1.5
+			part(parent, V3(sw, l, 1.6), c * CF(-w / 2 + (i - 0.5) * sw, h - l / 2 + 0.2, -1.3 - out), if (i + k) % 2 == 0 then g else LIMED, { solid = false })
+		end
+		x += w
+	end
+end
+local function cliffs(parent: Instance, rng: any)
+	local m = folder(parent, "흙벽")
+	local X, Z = 140, 106
+	cliffSide(m, CF(0, 0, Z), X * 2, rng)
+	cliffSide(m, CF(0, 0, -Z) * ANG(0, math.pi, 0), X * 2, rng)
+	cliffSide(m, CF(X, 0, 0) * ANG(0, math.pi / 2, 0), Z * 2, rng)
+	cliffSide(m, CF(-X, 0, 0) * ANG(0, -math.pi / 2, 0), Z * 2, rng)
+	for _, sx in { -1, 1 } do -- 모서리 기둥
+		for _, sz in { -1, 1 } do
+			local c = CF(sx * (X + 4), 0, sz * (Z + 4))
+			part(m, V3(20, 44, 20), c * CF(0, 22, 0), DIRT[1])
+			part(m, V3(21, 8, 21), c * CF(0, 4, 0), shade(DIRT[1], -0.2))
+			part(m, V3(23, 3.2, 23), c * CF(0, 45.4, 0), LIME)
+			part(m, V3(22, 2.4, 22), c * CF(0, 43, 0), LIMED)
+			tree(m, c * CF(0, 46.8, 0), 1.3, 4)
+		end
+	end
+	-- 벽 위 나무와 덤불
+	for k = -4, 4 do
+		for _, sz in { -1, 1 } do
+			local c = CF(k * 29 + rng:NextNumber(-6, 6), 39.6, sz * (Z + 9)) * ANG(0, k, 0)
+			if k % 2 == 0 then
+				tree(m, c, rng:NextNumber(1, 1.4), k + 9)
+			else
+				bush(m, c, 1.5, k + 8)
+			end
+		end
+	end
+	for k = -3, 3 do
+		for _, sx in { -1, 1 } do
+			local c = CF(sx * (X + 9), 39.6, k * 28 + rng:NextNumber(-5, 5)) * ANG(0, k, 0)
+			if k % 2 == 0 then
+				tree(m, c, rng:NextNumber(1, 1.4), k + 7)
+			else
+				bush(m, c, 1.5, k + 8)
+			end
+		end
 	end
 end
 local function cloud(parent: Instance, cf: CFrame, s: number)
@@ -517,7 +582,7 @@ function Map.build(parent: Instance): Instance
 	local root = folder(parent, "Map")
 	local rng = Random.new(7)
 	local G1, G2 = hex("6FD14F"), hex("63C445")
-	local ground = part(root, V3(620, 4, 520), CF(0, -2, 0), G1, { name = "Ground" })
+	local ground = part(root, V3(320, 4, 250), CF(0, -2, 0), G1, { name = "Ground" })
 	ground:SetAttribute("Role", "Ground")
 	for gx = -8, 8 do -- 체크무늬 잔디
 		for gz = -7, 7 do
@@ -544,13 +609,11 @@ function Map.build(parent: Instance): Instance
 	local nature = folder(root, "자연")
 	local n = 0
 	for k = 1, 210 do
-		local x, z = rng:NextNumber(-175, 175), rng:NextNumber(-135, 135)
-		if math.abs(z) > 103 or math.abs(x) > 134 then
+		local x, z = rng:NextNumber(-134, 134), rng:NextNumber(-101, 101)
+		if math.abs(z) > 98 or math.abs(x) > 128 or (math.abs(x) > 126 and math.abs(z) < 30) then
 			n += 1
 			local cf = CF(x, 0, z) * ANG(0, rng:NextNumber(0, 6.28), 0)
-			if n % 4 == 0 then
-				tree(nature, cf, rng:NextNumber(0.9, 1.4), n)
-			elseif n % 7 == 1 then
+			if n % 7 == 1 then
 				bush(nature, cf, rng:NextNumber(0.8, 1.3), n)
 			elseif n % 11 == 2 then
 				rock(nature, cf, rng:NextNumber(0.7, 1.4))
@@ -563,7 +626,7 @@ function Map.build(parent: Instance): Instance
 			end
 		end
 	end
-	hills(root, rng)
+	cliffs(root, rng)
 	local sky = folder(root, "하늘")
 	for k = 1, 10 do
 		cloud(sky, CF(rng:NextNumber(-300, 300), rng:NextNumber(110, 170), rng:NextNumber(-240, 240)) * ANG(0, rng:NextNumber(-0.4, 0.4), 0), rng:NextNumber(0.7, 1.3))
