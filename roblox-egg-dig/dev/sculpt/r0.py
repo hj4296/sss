@@ -1,0 +1,18 @@
+from lib import *
+import lib; lib.PETS=PETS=[]; CLS=L
+pet('골든 리트리버',1,beast,c='E0A04E',c2='FFF0D2',c3='C4802F',chest=True,chestc='F2C47E',tail='fluffy',tailc='F2C47E',tk=.8,collar='2F7BE0',neck=1.6)
+pet('고양이',1,beast,prof='cat',head='cat',c='F6A044',c2='FFF4E2',c3='D06C1E',pat='stripe',ears='point',tail='thin',H=2.3,W=2.6,B=2.5,L=5.6,iris='49A84C',brand=True,lw=.9)
+pet('곰',1,beast,prof='bear',head='bear',c='4A3430',c2='E4C79A',c3='2A1C1C',ears='round',tail='puff',H=2.2,W=3.6,B=3.5,L=6.2,lw=1.35,neck=1.3,na=35,nw=2.6,belly=False)
+pet('젖소',1,beast,prof='bull',head='bull',c='FAF7F2',c2='F7B6BE',c3='2E2A33',pat='patch',pc='2E2A33',npat=4,ears='side',horns='small',feet='hoof',tail='tuft',H=2.9,L=7,W=3.6,B=3.6,neck=1.6,na=25,nw=2.4,lw=1.1,belly=False)
+pet('말',2,beast,prof='horse',head='horse',c='A45C2C',c2='FFF3E0',c3='3E2016',mane='3E2016',ears='point',ek=.7,ex=.8,ey=3,feet='hoof',tail='stream',H=4.3,L=7.4,W=2.9,B=3.3,neck=4.2,na=58,nw=1.9,lw=.95,blaze=True,sock='FFF3E0',shin='FFF3E0',belly=False)
+pet('돼지',1,beast,prof='pig',head='pig',c='F9A8B8',c2='EE7F98',c3='D8647F',ears='point',ek=.75,tail='curl',H=1.6,W=3.7,B=3.6,L=5.8,feet='hoof',hoof='B0566C',neck=1,na=25,nw=2.8,belly=False)
+pet('다람쥐',1,beast,prof='rod',head='rod',c='B5652B',c2='FBE3BE',c3='6E3614',ears='round',ek=.7,tail='fluffy',tailc='8C4A1E',H=1.6,W=2.6,B=2.7,L=4.6,lw=.85,pat='stripe',npat=3,neck=1.2)
+pet('코끼리',2,beast,prof='bear',head='ele',c='8FA4BE',c2='C9D6E6',c3='64788F',ears='ele',ex=1.8,ey=2.9,tail='tuft',feet='pad',H=3,W=4.3,B=4.2,L=7.2,lw=1.6,neck=1.2,na=30,nw=2.9,belly=False)
+pet('코뿔소',3,beast,prof='bull',head='rhino',c='7E8794',c2='C5CAD0',c3='4D5562',ears='point',ek=.6,eye='mad',iris='D84A2A',tail='tuft',feet='pad',back='armor',spine='626C7A',H=2.8,W=4.5,B=4.5,L=8.4,lw=1.6,neck=1.4,na=8,nw=3.1)
+pet('사슴',2,beast,prof='horse',head='horse',c='BE7C44',c2='FFF0DA',c3='6E4424',ears='side',ex=.9,horns='antler',horn='D9B98C',pat='spot',pc='FFE9C8',npat=7,tail='puff',feet='hoof',H=4.2,L=6.2,W=2.5,B=2.8,neck=3.4,na=65,nw=1.5,lw=.75,hs=.8)
+pet('썬더 울프',5,beast,prof='dog',head='wolf',c='3B4A78',c2='C9D8F6',c3='1C2444',ears='tuft',eye='evil',glow='*FFE54A',tail='fluffy',tailc='FFD93A',chest=True,chestc='8FA4D8',pat='rune',back='crystal',spine='F5C52A',claw='F4F4FF',H=4.2,L=8.4,W=3.6,B=4,lw=1.35,neck=2.4,nw=2.5,hs=1.15,sl=1.4)
+pet('로열 라이온',6,beast,prof='cat',head='cat',c='F0B23C',c2='FFF0C4',c3='A85A14',ears='round',eye='evil',glow='*FFF27A',mane='C2521A',manek='lion',tail='flame',fang=.8,hat=crown,H=4,L=9,W=4.2,B=4.2,lw=1.55,neck=2,nw=2.8,hs=1.3,claw='FFFFFF',wing='f',w1='FFF2D0',w2='F2A62E',trim='D98A1E',wk=.95,pauld='B23A2E')
+pet('라바 불',5,beast,prof='bull',head='bull',c='3A2A30',c2='5A3A3A',c3='1E1418',muz='6A4A48',horns='bull',horn='F4E4C8',hks=1.3,eye='evil',glow='*FF7A1E',pat='rune',back='flame',ears='side',feet='hoof',ring=True,tail='tuft',H=3.6,L=9,W=4.8,B=5,lw=1.6,neck=1.8,na=15,nw=3.4,hs=1.15)
+pet('거북이',2,beast,prof='low',head='rep',c='7CB860',c2='D9C88A',c3='7A6248',back='shell',eye='cute',sl=.1,tail='liz',tk=.45,H=1.1,L=6,W=4.6,B=2.6,lw=1.25,neck=1.6,na=20,nw=1.7,hs=.72,ears=None,iris='2A3E2A')
+pet('도마뱀',1,beast,prof='low',head='rep',c='2FB09A',c2='D8F0B4',c3='176B66',eye='cute',iris='E8A820',sl=.4,tail='liz',back='spikes',H=1.1,L=5.6,W=2.6,B=2,lw=.9,neck=1,na=20,nw=1.7,hs=.72,ears=None,tk=.8)
+pet('유니콘',6,beast,prof='horse',head='horse',c='FFF6FF',c2='F6C8F0',c3='C77BE8',mane='FF8AD0',mk=1.25,ears='point',ek=.75,ex=.8,ey=3,horns='uni',horn='FFD75E',glow='*9CF4FF',eye='cute',iris='A050E0',feet='hoof',hoof='F5B83C',tail='stream',tk=1.5,H=5,L=8.6,W=3.3,B=3.8,neck=4.6,na=60,nw=2.1,lw=1.1,hs=1.05,cuff='F5B83C',wing='f',w1='FFFFFF',w2='F3C2F4',trim='F5B83C',wk=1.0)

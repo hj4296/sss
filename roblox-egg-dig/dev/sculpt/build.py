@@ -2,7 +2,7 @@
 import json,sys,importlib,os,re
 from kit import *
 from sc import S
-SC={'비글':.8,'붉은여우':.78,'은빛등 고릴라':.85,'늪지 악어':1.25,'티라노사우루스':.95}
+SC={'비글':.8,'여우':.78,'고릴라':.85,'악어':1.25,'티라노':.95}
 GROW=[0,1,1,1,1.05,1.08,1.10,1.12,1.15]   # 높은 등급만 조금 크게
 AB=''.join(chr(i) for i in range(35,127) if chr(i) not in '\\]'); N=len(AB); assert N==90
 def e2(v): v=int(round(v)); assert 0<=v<8100,v; return AB[v//90]+AB[v%90]
@@ -26,10 +26,10 @@ def polish(parts):
         r,g,bl=[int(col[i:i+2],16) for i in (0,2,4)]; L=max(r,g,bl)
         if L<48 or min(r,g,bl)>246: continue            # 눈동자, 흰 하이라이트는 그대로
         t=min(1,max(0,(q['p'][1]-lo)/(hi-lo+1e-6))); t=round(t*6)/6
-        if t<.5: q['c']=mix(col,'1A1446',(.5-t)*.44)
-        elif t>.6: q['c']=mix(col,'FFF1C4',(t-.6)*.34)
-def make(p):
-    n,r,f=p[:3]; k=(p[3] if len(p)>3 else SC.get(n,1))*GROW[r]; s=S(); f(s)
+        if t<.5: q['c']=mix(col,'140E2E',(.5-t)*.3)
+        elif t>.6: q['c']=mix(col,'FFFFFF',(t-.6)*.2)
+def make(p,CL=S):
+    n,r,f=p[:3]; k=(p[3] if len(p)>3 else SC.get(n,1))*GROW[r]; s=CL(); f(s)
     for q in s.parts:
         q['s']=[v*k for v in q['s']]; q['p']=q['p']*k; U,_,Vt=np.linalg.svd(q['R']); q['R']=U@Vt
         assert np.linalg.det(q['R'])>0.99,(n,'뒤집힌 파트')
@@ -49,6 +49,8 @@ def make(p):
     for a,q in zip(js,s.parts): a['g']=names.index(q['g'])
     c=np.concatenate([[q['p']+q['R']@(np.array(q['s'])/2*np.array(m)) for m in ((1,1,1),(-1,1,1),(1,-1,1),(1,1,-1),(-1,-1,1),(-1,1,-1),(1,-1,-1),(-1,-1,-1))] for q in s.parts])
     return dict(name=n,rarity=r,kind=s.kind,parts=js,groups=gs,lo=[float(round(v,2)) for v in c.min(0)],hi=[float(round(v,2)) for v in c.max(0)],_p=s.parts)
+def job(a):
+    m=importlib.import_module(a[0]); return make(m.PETS[a[1]],getattr(m,'CLS',S))
 def enc(o):
     pal=[]; out=[]
     for q,a in zip(o['_p'],o['parts']):
@@ -62,9 +64,10 @@ def enc(o):
     return '{ name = "%s", rarity = %d, kind = "%s", lo = { %g, %g, %g }, hi = { %g, %g, %g }, pal = "%s", groups = { %s }, data = [==[%s]==] }'%(o['name'],o['rarity'],o['kind'],*o['lo'],*o['hi'],''.join(pal),g,''.join(out))
 if __name__=='__main__':
     from concurrent.futures import ProcessPoolExecutor
-    out=[make(p) for m in sys.argv[1].split(',') for p in importlib.import_module(m).PETS]; out.sort(key=lambda o:o['rarity'])
+    J=[(m,i) for m in sys.argv[1].split(',') for i in range(len(importlib.import_module(m).PETS))]
+    with ProcessPoolExecutor() as ex: out=list(ex.map(job,J,chunksize=4)); out.sort(key=lambda o:o['rarity'])
     for o in out: print(o['name'],len(o['parts']),end=' / ')
-    print(); D='../../src/shared/PetModels'; os.makedirs(D,exist_ok=True); [os.remove(D+'/'+f) for f in os.listdir(D)]
+    print(); D=os.environ.get('OUT','../../src/shared/PetModels'); os.makedirs(D,exist_ok=True); [os.remove(D+'/'+f) for f in os.listdir(D)]
     k=0; buf=[]; n=0
     def flush():
         global k,buf,n
@@ -75,4 +78,4 @@ if __name__=='__main__':
         buf.append(t); n+=len(t)
     flush()
     for o in out: del o['_p']
-    json.dump(out,open('../../out/pets2.json','w')); print('모델 파일',k,'마리',len(out),'파트',sum(len(o['parts']) for o in out))
+    json.dump(out,open(os.environ.get('JS','../../out/pets2.json'),'w')); print('모델 파일',k,'마리',len(out),'파트',sum(len(o['parts']) for o in out))

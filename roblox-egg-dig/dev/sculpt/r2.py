@@ -1,0 +1,11 @@
+from lib2 import *
+import lib, lib2; lib.PETS=PETS=[]; CLS=L
+pet('예티',5,brute,1.15,c='EEF4FF',c2='C9DAF0',c3='5A6E92',skin='fur',skinc=('FFFFFF','E3ECFA','CFDDF2'),head='ape',chestk='fur',handc='1E2438',forec='EEF4FF',sock='1E2438',claw='0E1220',glow='*5AE8FF',eye='evil',bulk=1.3,hunch=1,ak=1.3,fk=1.2,ck=1.3,hs=1.15,horns='ram',horn='2A3046',tipglow=True,hx=1.5,hy=2.9,hz=-.3,hks=1,fang=1,neck=.6,back='crystal')
+pet('미노타우로스',5,brute,1.15,c='2A262E',c2='4A4048',c3='17141C',skin='fur',skinc=('2E2A33','3A353F','1E1B23'),head='bull',muz='D9C7A8',horns='bull',horn='E9DCC2',tipglow=True,tipc='FF8A1E',hks=1.45,ears='side',ring=True,feet='hoof',hoof='D9C7A8',bulk=1.3,hunch=.9,ak=1.3,fk=1.2,weap='axe',metal='4A4656',pants='2A262E',skirt='A82A20',trim='F2A52A',eye='evil',slit=False,glow='*FFC22E',hs=1.15,chestk='pec')
+pet('골렘',4,brute,1.1,c='4A474C',c2='5C585E',c3='3A373C',skin='rock',skinc=('4E4A50','5E5A60','423E44','6A666A'),head='golem',rock=True,chestk='none',crk=True,glow='*35F0F5',back='crystal',bulk=1.25,hunch=.9,ak=1.35,fk=1.45,hs=1,neck=.4)
+pet('상어',3,fish,c='262C3C',c2='C4CCDE',c3='141824',skin='plate',skinc=('2A3144','353D54','1E2434'),L=14,W=4.8,B=5,H=2.5,jaw=1.7,tc='F0DDB4',eye='evil',slit=False,glow='*DDF6FF')
+pet('티라노사우루스',5,rex,1,c='34302E',c2='C9AE86',c3='17130F',skin='plate',skinc=('3A3532','48413C','2A2624'),head='rex',sl=1.2,back='spikes',spine='E8452A',crk=True,glow='*FF6A1E',ck=1.5,claw='EFE0C0',arms=1.2)
+pet('전갈',3,bug,1.15,c='26222A',c2='3A343E',c3='FF8A1A',typ='scorp',nleg=8,W=3.2,B=2.3,L=6.4,H=1.3,spr=2.5,kup=1.2,lw=.8,pinch=1.6,pinc='FF9A1E',legc='2E2932',eye='evil',slit=False,glow='*FFE02E',hs=.85,claw='FF9A1E')
+pet('코브라',3,snake,1.1,c='3A3E58',c2='8A90B4',c3='20233A',W=2.6,L=5.4,neck=2.0,head='rep',sl=.5,hs=.95,hood=1.1,eye='evil',slit=False,glow='*58C8FF',nw=1.8,rim='14162A')
+pet('파프니르',6,drake,1.05,c='2A2629',c2='5A4A44',c3='17141A',w2='F2601A',glow='*FFB52E',back='flame',claw='F0E2C4')
+pet('황소',5,beast,c='262229',c2='4A3E3E',c3='141118',skin='fur',skinc=('2C2830','38333C','1E1A22'),prof='brute',head='bull',muz='D9C7A8',horns='bull',horn='E9DCC2',tipglow=True,tipc='FF8A1E',hks=1.5,ears='side',ring=True,feet='hoof',hoof='CDBB9E',big=True,H=4.2,L=7.6,W=4.4,B=4.3,lw=1.5,fw=1.35,st=.8,neck=1.2,na=4,nw=3.2,hs=1.25,eye='evil',slit=False,glow='*FFC22E',tail='tuft',glowleg=True)
