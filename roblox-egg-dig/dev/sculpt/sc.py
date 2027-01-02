@@ -75,6 +75,10 @@ class S(K):
             else: s.face(p[7],p[2],p[3],p[6],c_,inw,t,stud); s.face(p[0],p[1],p[2],p[7],c_,inw,t,stud); s.face(p[6],p[3],p[4],p[5],c_,inw,t,stud)
         return C
     wide=False
+    kind='walk'   # walk(걷기) / hover(떠다니기) / swim
+    def leg(s,i,H,K_,A):
+        """다리 뼈대: L=허벅지 S=종아리 F=발. i = FL FR BL BR (두발은 BL BR)"""
+        s.grp('L'+i,H); s.grp('S'+i,K_,'L'+i); s.grp('F'+i,A,'S'+i)
     tol=.2
     def limb(s,pts,sz,col,stud=True,ch=0,hint=(0,0,-1),cap=(True,True)):
         """다리/팔: pts 를 따라 (폭,깊이) 사각 단면으로 이어짐"""
@@ -101,9 +105,9 @@ class S(K):
         def out(k,e0,e1): # 바깥선
             f=lambda u,v:a+x*u*w*k+y*(v*L)
             return [f(-base/2,e0),f(base/2,e0),f(.5,.35),f(.5,1-tip),f(.12+hook,e1),f(-.5,1-tip*1.5),f(-.5,.4)]
-        if trim: s.plate([p+V(0,0,0)-z*t*.28 for p in out(1.0,0,1)],t,trim,n); s.plate([p+z*t*.3 for p in out(.68,.04,.9)],t,col,n,stud)
+        if trim: s.plate(out(1.0,0,1),t*.7,trim,n); s.plate(out(.66,.04,.9),t*1.35,col,n,stud)
         else: s.plate(out(1,0,1),t,col,n,stud)
-        if glow: m=a+d*.56+z*t*.75; s.blade(a+d*.3+z*t*.72,a+d*.84+z*t*.72,w*.34,t*.6,glow,n,mid=.6,stud=False)
+        if glow: s.blade(a+d*.32,a+d*.84,w*.32,t*1.75,glow,n,mid=.6,stud=False)
     def star(s,p,w,h,t,col,n=(0,0,-1),up=(0,1,0)):
         """네 꼭짓점 별(반짝이)"""
         p=V(*p); F=frame(up,n); x,y=F[:,0],F[:,1]; q=.17
