@@ -3,6 +3,7 @@ import json,sys,importlib,os,re
 from kit import *
 from sc import S
 SC={'비글':.8,'붉은여우':.78,'은빛등 고릴라':.85,'늪지 악어':1.25,'티라노사우루스':.95}
+GROW=[0,1,1,1,1.05,1.08,1.10,1.12,1.15]   # 높은 등급만 조금 크게
 AB=''.join(chr(i) for i in range(35,127) if chr(i) not in '\\]'); N=len(AB); assert N==90
 def e2(v): v=int(round(v)); assert 0<=v<8100,v; return AB[v//90]+AB[v%90]
 def quat(R):
@@ -12,12 +13,28 @@ def quat(R):
     elif R[1,1]>=R[2,2]: q=np.array([R[0,2]-R[2,0],R[0,1]+R[1,0],1+2*R[1,1]-t,R[1,2]+R[2,1]])
     else: q=np.array([R[1,0]-R[0,1],R[0,2]+R[2,0],R[1,2]+R[2,1],1+2*R[2,2]-t])
     return q/np.linalg.norm(q)
+def polish(parts):
+    """색: 아래는 깊고 차갑게, 위는 밝고 따뜻하게. 스터드: 큰 면에만"""
+    ys=[q['p'][1] for q in parts]; lo,hi=np.percentile(ys,2),np.percentile(ys,96)
+    for q in parts:
+        a,b,c=sorted(q['s'],reverse=True)
+        if q['st']:
+            if q['sh']=='Block': q['st']=b>=.62
+            elif min(q['s'][1],q['s'][2])<1.35 : q['st']=False
+        col=q['c']
+        if col[0]=='*': continue
+        r,g,bl=[int(col[i:i+2],16) for i in (0,2,4)]; L=max(r,g,bl)
+        if L<48 or min(r,g,bl)>246: continue            # 눈동자, 흰 하이라이트는 그대로
+        t=min(1,max(0,(q['p'][1]-lo)/(hi-lo+1e-6))); t=round(t*6)/6
+        if t<.5: q['c']=mix(col,'1A1446',(.5-t)*.44)
+        elif t>.6: q['c']=mix(col,'FFF1C4',(t-.6)*.34)
 def make(p):
-    n,r,f=p[:3]; k=p[3] if len(p)>3 else SC.get(n,1); s=S(); f(s)
+    n,r,f=p[:3]; k=(p[3] if len(p)>3 else SC.get(n,1))*GROW[r]; s=S(); f(s)
     for q in s.parts:
         q['s']=[v*k for v in q['s']]; q['p']=q['p']*k; U,_,Vt=np.linalg.svd(q['R']); q['R']=U@Vt
         assert np.linalg.det(q['R'])>0.99,(n,'뒤집힌 파트')
         assert np.isfinite(q['p']).all() and np.isfinite(q['R']).all(),(n,'잘못된 숫자')
+    polish(s.parts)
     used={q['g'] for q in s.parts}; names=['Body']; 
     def put(g):
         if g in names: return

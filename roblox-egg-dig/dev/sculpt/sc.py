@@ -28,7 +28,7 @@ class S(K):
         P=lambda x,v:o+ax*x+y*v
         if max(abs(a0-d0),abs(a1-d1))<s.tol: l,r=(a0+d0)/2,(a1+d1)/2; a0=d0=l; a1=d1=r
         if r-l<.05: s.ptri(a,b,c,col,n,t,stud); s.ptri(a,c,d,col,n,t,stud); return
-        R=np.stack([ax,y,np.cross(ax,y)],1); s.add('Block',(r-l,h,t),P((l+r)/2,h/2)-n*t/2,R,col,stud and min(r-l,h)>.72)
+        R=np.stack([ax,y,np.cross(ax,y)],1); s.add('Block',(r-l,h,t),P((l+r)/2,h/2)-n*t/2,R,col,stud and min(r-l,h)>.6)
         for x0,x1,z in ((a0,d0,l),(a1,d1,r)):
             if abs(x0-x1)<.05: continue
             # 직각삼각형: 직각은 z 쪽

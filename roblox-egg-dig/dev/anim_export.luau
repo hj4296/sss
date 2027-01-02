@@ -9,7 +9,7 @@ local pets = serde.decode("json", fs.readFile("out/pets2.json"))
 local V3, CF = roblox.Vector3.new, roblox.CFrame.new
 local secs, fps = tonumber(process.args[1] or "8"), 20
 local pick = process.args[2]
-local A = { -62, -48, 62, 48 }
+local A = { -33, -26, 33, 26 }
 local list, brains = {}, {}
 local n = 0
 for i, p in pets do
@@ -21,7 +21,7 @@ for i, p in pets do
 	end
 	local rig = Rig.new(gs, p.kind, p.hi[2], i)
 	local r = math.clamp(math.max(p.hi[1], p.hi[3] - p.lo[3]) * 0.5, 2, 12)
-	local x, z = -50 + ((n - 1) % 4) * 33, if n <= 4 then -28 else 20
+	local x, z = -24 + ((n - 1) % 4) * 16, if n <= 4 then -13 else 12
 	local b = Brain.new(A, r, rig.reach, x, z, i * 13)
 	b.rest = 0.2 * n
 	table.insert(list, { p = p, rig = rig, b = b, frames = {} })
